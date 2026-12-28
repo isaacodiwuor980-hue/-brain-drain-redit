@@ -350,7 +350,7 @@ export function SettingsPage() {
     },
     {
       id: "developer",
-      title: "Developer & Diagnostics",
+      title: "Diagnostics",
       icon: Terminal,
       description: "Inspect read-only build identity, transport mode, and release-gate status.",
     },

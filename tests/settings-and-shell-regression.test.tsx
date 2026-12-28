@@ -209,10 +209,15 @@ describe("Settings & Navigation Shell regression fixes", () => {
     const navButtons = Array.from(container.querySelectorAll("aside button"));
     const accountBtn = navButtons.find((b) => b.textContent?.includes("Account"));
     const appearanceBtn = navButtons.find((b) => b.textContent?.includes("Appearance"));
-    const developerBtn = navButtons.find((b) => b.textContent?.includes("Developer & Diagnostics"));
+    const developerBtn = navButtons.find((b) => b.textContent?.includes("Diagnostics"));
     expect(accountBtn?.className).toContain("bg-secondary");
     expect(appearanceBtn?.className).not.toContain("bg-secondary");
     expect(developerBtn).toBeDefined();
+    expect(navButtons.filter((b) => /developer & diagnostics/i.test(b.textContent ?? ""))).toHaveLength(0);
+    const devSectionButtons = Array.from(container.querySelectorAll("button")).filter((b) =>
+      /developer & diagnostics/i.test(b.textContent ?? ""),
+    );
+    expect(devSectionButtons).toHaveLength(1);
 
     // Collapsed Advanced preview copy should appear.
     expect(container.textContent).toContain("Export account-owned local data, refresh local stores");
