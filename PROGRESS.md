@@ -671,3 +671,10 @@ This section supersedes earlier dated status statements below where branch, data
 - [x] **Cloudflare Workers Free DO cleanup bound (`worker/rate-limit-counter.ts`, `worker/rate-limit-counter.test.ts`):** Bounded per-`/consume` cleanup and added shared-store call-count tests.
 - [x] **Worker L-1 logging parity & Supabase error-body consolidation (`api-server/src/lib/request-logging.ts`, `api-server/src/app.ts`):** Unified fail-closed `503` warning logs and `parseSupabaseErrorBody`.
 - [x] **Eliminated `react-hooks/set-state-in-effect` warnings & added Cloudflare DO benchmark (`lib/practice-scenario.ts`, `hooks/use-daily-challenges.ts`, `feed/DailyChallengesSection.tsx`, `scripts/cloudflare-capacity-benchmark.ts`, `docs/CLOUDFLARE_RUNTIME.md`):** Reconciled with `origin/main` PR #155 follow-up fixes while retaining zero lint warnings and default-off release interlocks.
+
+## 2026-12-17 — profile initialization concurrency fix
+
+- [x] Replaced the first-login profile `merge-duplicates` upsert with a plain insert and duplicate-readback. A concurrent first-login request can no longer overwrite an existing name, bio, or personal details with initialization defaults.
+- [x] Added a focused HTTP regression in `api-server/src/routes/me.http.test.ts`; it failed against the old upsert by reproducing that overwrite and passes with the fix.
+- [x] Verification: focused profile/auth selection **6 files / 50 tests passed**; full suite **557 files / 3,052 tests passed**; lint, typecheck, build, security audit, and RPC contract audit passed. No migration, connected data mutation, deployment, or release-gate change was made.
+- [ ] Keep the dark-gated mutual-match schema compatibility review separate until the live schema and consent/tag-write behavior are reconciled; no schema or feature flag was changed here.
