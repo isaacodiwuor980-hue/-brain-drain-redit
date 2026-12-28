@@ -545,8 +545,12 @@ export function PostCard({
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="rounded-xl border-border/50">
+                  <DropdownMenuItem onClick={() => void handleToggleBookmark()}>
+                    <Bookmark className={`w-4 h-4 mr-2 ${isBookmarked ? "fill-current text-amber-500" : ""}`} />
+                    {isBookmarked ? "Remove from saved" : "Save post"}
+                  </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => setIsSaveModalOpen(true)}>
-                    <Bookmark className="w-4 h-4 mr-2" /> Save Post
+                    <Bookmark className="w-4 h-4 mr-2" /> Save to collection
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={() => handleModerationWait("Report Post")}>
@@ -818,7 +822,7 @@ export function PostCard({
               )}
             </div>
 
-            <div className="flex items-center justify-between sm:justify-start sm:gap-4 mt-3 text-muted-foreground pt-1 flex-wrap">
+            <div className="flex items-center justify-between sm:justify-start sm:gap-4 mt-3 text-muted-foreground pt-1">
               <Button
                 variant="ghost"
                 size="sm"
@@ -887,31 +891,23 @@ export function PostCard({
                 variant="ghost"
                 size="sm"
                 aria-label="Reposting temporarily unavailable"
-                disabled
+                aria-disabled="true"
+                onClick={() => {
+                  triggerHaptic("selection");
+                  toast({
+                    title: "Reposting isn't open yet",
+                    description: "It needs shared posts to be switched on. You can still use the share button.",
+                  });
+                }}
                 title="Reposting remains disabled until a dedicated server-side repost transaction is released."
                 className="gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation text-muted-foreground hover:text-emerald-500 hover:bg-emerald-500/10"
               >
                 <Repeat className="w-4 h-4" aria-hidden />
-                <span className="text-[13px] font-normal tabular-nums">
-                  {post.repostCount || post.reactions?.repost || 0}
-                </span>
-              </Button>
-
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-label={isBookmarked ? "Remove bookmark" : "Save post"}
-                aria-pressed={isBookmarked}
-                className={`gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation ${isBookmarked ? "text-amber-500 bg-amber-500/10" : "text-muted-foreground hover:text-amber-500 hover:bg-amber-500/10"}`}
-                onClick={() => {
-                  triggerHaptic("medium");
-                  handleToggleBookmark();
-                }}
-              >
-                <Bookmark
-                  className={`w-4 h-4 ${isBookmarked ? "fill-current text-amber-500" : ""}`}
-                  aria-hidden
-                />
+                {(post.repostCount || post.reactions?.repost || 0) > 0 && (
+                  <span className="text-[13px] font-normal tabular-nums">
+                    {post.repostCount || post.reactions?.repost}
+                  </span>
+                )}
               </Button>
 
               <DropdownMenu>
@@ -941,9 +937,6 @@ export function PostCard({
                     }}
                   >
                     <Send className="w-4 h-4 mr-2" /> Share to…
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => setIsSaveModalOpen(true)}>
-                    <Bookmark className="w-4 h-4 mr-2" /> Save to Collection
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>

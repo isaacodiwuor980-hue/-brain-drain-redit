@@ -30,6 +30,7 @@ import {
   MessageSquare,
   PenSquare,
   Search,
+  Hash,
   ArrowLeft,
   Info,
   Users,
@@ -157,6 +158,18 @@ export function PostCreator({
   const [postTitle, setPostTitle] = useState("");
   const [postTags, setPostTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState("");
+
+  const addTag = (raw: string) => {
+    const tag = raw.replace(/,+$/, "").replace(/^#+/, "").trim();
+    if (tag && !postTags.some((existing) => existing.toLowerCase() === tag.toLowerCase())) {
+      if (postTags.length >= 10) {
+        toast({ title: "Tag limit reached", description: "Use up to 10 tags per post.", variant: "destructive" });
+        return;
+      }
+      setPostTags([...postTags, tag]);
+    }
+    setTagInput("");
+  };
   const [questionDetails, setQuestionDetails] = useState("");
   const [selectedCommunityId, setSelectedCommunityId] = useState("");
   const [audience, setAudience] = useState<"private" | "public" | "circle">("private");
@@ -625,7 +638,13 @@ export function PostCreator({
       return;
     }
 
-    if (postTags.length > 10 || postTags.some((tag) => !tag.trim() || tag.trim().length > 40)) {
+    // A tag still in the box when the person taps Post is meant to be on the post.
+    const pendingTag = tagInput.replace(/,+$/, "").replace(/^#+/, "").trim();
+    const finalTags =
+      pendingTag && !postTags.some((tag) => tag.toLowerCase() === pendingTag.toLowerCase())
+        ? [...postTags, pendingTag]
+        : postTags;
+    if (finalTags.length > 10 || finalTags.some((tag) => !tag.trim() || tag.trim().length > 40)) {
       toast({
         title: "Check your tags",
         description: "Use up to 10 tags, each no more than 40 characters.",
@@ -640,7 +659,7 @@ export function PostCreator({
       authorName: currentDisplayName,
       topicId: "general",
       title: postTitle.trim() || undefined,
-      tags: postTags.length > 0 ? postTags : undefined,
+      tags: finalTags.length > 0 ? finalTags : undefined,
       content: trimmedContent || (event ? `Join us for ${event.title}.` : ""),
       audience,
       postType: "post",
@@ -1764,39 +1783,43 @@ export function PostCreator({
                       className="bg-muted text-foreground text-xs rounded-full px-3 py-1 flex items-center gap-1"
                     >
                       {tag}
-                      <X
-                        className="w-3 h-3 cursor-pointer hover:text-destructive"
+                      <button
+                        type="button"
+                        aria-label={`Remove tag ${tag}`}
+                        className="rounded-full p-0.5 hover:text-destructive"
                         onClick={() => setPostTags(postTags.filter((t) => t !== tag))}
-                      />
+                      >
+                        <X className="w-3 h-3" aria-hidden />
+                      </button>
                     </Badge>
                   ))}
-                  <div className="flex items-center bg-muted/20 rounded-full px-3 py-1 border border-border/50 focus-within:border-primary/50 transition-colors">
-                    <Search className="w-3.5 h-3.5 text-muted-foreground mr-1.5" />
+                  <div className="flex min-w-0 flex-1 items-center bg-muted/20 rounded-full px-3 py-1 border border-border/50 focus-within:border-primary/50 transition-colors">
+                    <Hash aria-hidden className="w-3.5 h-3.5 text-muted-foreground mr-1.5 shrink-0" />
                     <input
                       type="text"
                       maxLength={40}
-                      placeholder="Add tag (optional)..."
-                      className="bg-transparent text-xs outline-none w-48 text-foreground"
+                      aria-label="Add tag"
+                      enterKeyHint="done"
+                      placeholder="Add a tag (optional)"
+                      className="min-w-0 flex-1 bg-transparent text-xs outline-none text-foreground"
                       value={tagInput}
-                      onChange={(e) => setTagInput(e.target.value)}
+                      onChange={(e) => {
+                        // A comma finishes a tag, as phone keyboards often lack Enter.
+                        if (e.target.value.endsWith(",")) addTag(e.target.value);
+                        else setTagInput(e.target.value);
+                      }}
                       onKeyDown={(e) => {
                         if (e.key === "Enter" && tagInput.trim()) {
                           e.preventDefault();
-                          if (!postTags.includes(tagInput.trim())) {
-                            if (postTags.length >= 10) {
-                              toast({
-                                title: "Tag limit reached",
-                                description: "Use up to 10 tags per post.",
-                                variant: "destructive",
-                              });
-                              return;
-                            }
-                            setPostTags([...postTags, tagInput.trim()]);
-                          }
-                          setTagInput("");
+                          addTag(tagInput);
                         }
                       }}
                     />
+                    {tagInput.trim() && (
+                      <button type="button" className="shrink-0 pl-2 text-xs font-semibold text-primary" onClick={() => addTag(tagInput)}>
+                        Add
+                      </button>
+                    )}
                   </div>
                 </div>
 
