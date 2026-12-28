@@ -1,8 +1,8 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useCallback } from "react";
+import { useLocation } from "wouter";
 import { useComments, CommentWithChildren } from "@/hooks/use-comments";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import {
   MessageCircle,
@@ -31,10 +31,25 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { formatDistanceToNow } from "date-fns";
 import { triggerHaptic } from "@/lib/device";
-import { Comment } from "@/lib/types";
+import { Comment, TaggedPersonRef } from "@/lib/types";
 import { useAuth } from "@/components/auth/AuthContext";
 import { displayNameOr, userIdOr } from "@/lib/user-data";
 import { visibleCommentsWhilePrivacyUnverified } from "@/lib/confidential-comment-safety";
+import {
+  cleanUsernameHandle,
+  resolveMentionsForContent,
+} from "@/lib/tagging";
+
+function appendMentionUnique(list: TaggedPersonRef[], person: TaggedPersonRef): TaggedPersonRef[] {
+  const handle = cleanUsernameHandle(person.username).toLowerCase();
+  if (!handle) return list;
+  if (list.some((existing) => cleanUsernameHandle(existing.username).toLowerCase() === handle)) {
+    return list;
+  }
+  return [...list, person];
+}
+import { MentionTagTextarea } from "./MentionTagTextarea";
+import { TaggedText } from "./TaggedText";
 
 interface CommentThreadProps {
   postId: string;
@@ -107,6 +122,9 @@ interface CommentNodeProps {
   canEditOrDelete: (node: CommentWithChildren) => boolean;
   onCopySuccess: () => void;
   onCopyError: () => void;
+  extraPeople: TaggedPersonRef[];
+  onInlineSelectMention: (person: TaggedPersonRef) => void;
+  onNavigateProfile: (person: TaggedPersonRef) => void;
 }
 
 const COLLAPSE_DEPTH = 3;
@@ -139,6 +157,9 @@ function CommentNode({
   canEditOrDelete,
   onCopySuccess,
   onCopyError,
+  extraPeople,
+  onInlineSelectMention,
+  onNavigateProfile,
 }: CommentNodeProps) {
   const isReplying = replyToId === node.id;
   const isEditing = editingId === node.id;
@@ -216,14 +237,43 @@ function CommentNode({
 
           {isEditing ? (
             <div className="mt-1.5 space-y-2">
-              <Textarea value={editDraft} onChange={(e) => onEditDraftChange(e.target.value)} className="min-h-[50px] text-[14px] resize-none py-2 px-3 bg-transparent border border-border/50 rounded-xl" autoFocus />
+              <MentionTagTextarea
+                value={editDraft}
+                onChangeValue={onEditDraftChange}
+                extraPeople={extraPeople}
+                className="min-h-[50px] text-[14px] resize-none py-2 px-3 bg-transparent border border-border/50 rounded-xl"
+                autoFocus
+              />
               <div className="flex justify-end gap-2">
                 <Button type="button" variant="ghost" size="sm" className="rounded-full text-xs" onClick={onCancelEdit}>Cancel</Button>
                 <Button type="button" size="sm" className="rounded-full px-4 font-semibold" onClick={() => void onSaveEdit(node)} disabled={!editDraft.trim() || isSubmitting} aria-busy={isSubmitting}>{isSubmitting ? "Saving…" : "Save"}</Button>
               </div>
             </div>
           ) : (
-            <p className="text-[14px] whitespace-pre-wrap mt-0.5 leading-relaxed text-foreground/90 break-words">{node.content || ""}</p>
+            <div className="space-y-1">
+              <p className="text-[14px] whitespace-pre-wrap mt-0.5 leading-relaxed text-foreground/90 break-words">
+                <TaggedText text={node.content || ""} mentions={node.mentions} />
+              </p>
+              {node.mentions && node.mentions.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
+                  <span>with</span>
+                  {node.mentions.map((person, index) => (
+                    <span key={person.username} className="inline-flex items-center">
+                      {index > 0 && <span className="mr-1">,</span>}
+                      <button
+                        type="button"
+                        onClick={() => onNavigateProfile(person)}
+                        className="font-semibold text-foreground hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                      >
+                        {person.displayName !== person.username
+                          ? person.displayName
+                          : `@${person.username}`}
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
 
           <div className="flex items-center justify-between pt-1.5 pb-0.5 -ml-2 gap-2">
@@ -310,7 +360,15 @@ function CommentNode({
               <div className="flex gap-2 items-start">
                 <Avatar className="w-6 h-6 shrink-0 mt-1 border"><AvatarFallback className="text-[9px] bg-muted">ME</AvatarFallback></Avatar>
                 <div className="flex-1 flex flex-col gap-2">
-                  <Textarea value={inlineContent} onChange={(e) => onInlineContentChange(e.target.value)} placeholder="Reply..." className="min-h-[50px] text-[14px] resize-none py-2 px-3 bg-transparent border border-border/50 rounded-xl" autoFocus />
+                  <MentionTagTextarea
+                    value={inlineContent}
+                    onChangeValue={onInlineContentChange}
+                    onMentionSelected={onInlineSelectMention}
+                    extraPeople={extraPeople}
+                    placeholder="Reply..."
+                    className="min-h-[50px] text-[14px] resize-none py-2 px-3 bg-transparent border border-border/50 rounded-xl"
+                    autoFocus
+                  />
                   <div className="flex items-center justify-between flex-wrap gap-2">
                     <button type="button" disabled title="Confidential replies are unavailable" className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all active:scale-95 ${isConfidentialReply ? "bg-amber-500/15 text-amber-600 border border-amber-500/40" : "text-muted-foreground hover:text-foreground hover:bg-muted/50 border border-transparent"}`}>
                       {isConfidentialReply ? <Lock className="w-3 h-3" /> : <Shield className="w-3 h-3" />} {isConfidentialReply ? "Confidential" : "Public"}
@@ -359,6 +417,9 @@ function CommentNode({
               canEditOrDelete={canEditOrDelete}
               onCopySuccess={onCopySuccess}
               onCopyError={onCopyError}
+              extraPeople={extraPeople}
+              onInlineSelectMention={onInlineSelectMention}
+              onNavigateProfile={onNavigateProfile}
             />
           ))}
         </div>
@@ -392,6 +453,7 @@ export function CommentThread({
 }: CommentThreadProps) {
   // Phase 2: real user identity. Falls back to "me" for guest mode.
   const { user } = useAuth();
+  const [, setLocation] = useLocation();
   const currentUserId = currentUserIdProp ?? userIdOr(user);
   const currentDisplayName = displayNameOr(user);
 
@@ -422,6 +484,8 @@ export function CommentThread({
   const [sortMode, setSortMode] = useState<SortMode>("newest");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
+  const [topMentions, setTopMentions] = useState<TaggedPersonRef[]>([]);
+  const [inlineMentions, setInlineMentions] = useState<TaggedPersonRef[]>([]);
   const { toast } = useToast();
 
   // BUG FIX: the early return for isLoadingComments MUST come AFTER all
@@ -437,6 +501,41 @@ export function CommentThread({
   const visibleComments: Comment[] = useMemo(
     () => visibleCommentsWhilePrivacyUnverified(comments),
     [comments],
+  );
+
+  const threadParticipants = useMemo<TaggedPersonRef[]>(() => {
+    const out: TaggedPersonRef[] = [];
+    const seen = new Set<string>();
+    for (const c of visibleComments) {
+      const handle = cleanUsernameHandle(c.authorName || "");
+      if (!handle || seen.has(handle)) continue;
+      seen.add(handle);
+      out.push({
+        id: c.authorId,
+        username: handle,
+        displayName: c.authorName || `@${handle}`,
+      });
+    }
+    return out;
+  }, [visibleComments]);
+
+  const handleSelectTopMention = useCallback((person: TaggedPersonRef) => {
+    setTopMentions((prev) => appendMentionUnique(prev, person));
+  }, []);
+
+  const handleSelectInlineMention = useCallback((person: TaggedPersonRef) => {
+    setInlineMentions((prev) => appendMentionUnique(prev, person));
+  }, []);
+
+  const handleNavigateMentionProfile = useCallback(
+    (person: TaggedPersonRef) => {
+      setLocation(
+        person.id
+          ? `/profile?userId=${encodeURIComponent(person.id)}`
+          : `/search?q=${encodeURIComponent(`@${person.username}`)}`,
+      );
+    },
+    [setLocation],
   );
 
   // Build ONE tree (rivers removed). buildCommentTree is pure, so depend only
@@ -474,6 +573,12 @@ export function CommentThread({
 
     setIsSubmitting(true);
     triggerHaptic("success");
+    const isInline = body !== undefined;
+    const resolvedMentions = resolveMentionsForContent(
+      text,
+      isInline ? inlineMentions : topMentions,
+      threadParticipants,
+    );
     try {
       await addComment({
         postId,
@@ -481,12 +586,15 @@ export function CommentThread({
         content: text,
         authorName: currentDisplayName,
         isConfidential: isConfidentialReply,
+        mentions: resolvedMentions.length > 0 ? resolvedMentions : undefined,
       });
       // Clear the right state — top-level or inline (A.7 fix).
-      if (body !== undefined) {
+      if (isInline) {
         setInlineContent("");
+        setInlineMentions([]);
       } else {
         setContent("");
+        setTopMentions([]);
       }
       setReplyToId(null);
       setIsConfidentialReply(false);
@@ -583,6 +691,7 @@ export function CommentThread({
     const nextReplyId = replyToId === node.id ? null : node.id;
     setReplyToId(nextReplyId);
     setInlineContent("");
+    setInlineMentions([]);
     setIsConfidentialReply(false);
     if (editingId === node.id) cancelEdit();
   };
@@ -591,6 +700,7 @@ export function CommentThread({
     setReplyToId(null);
     setIsConfidentialReply(false);
     setInlineContent("");
+    setInlineMentions([]);
   };
 
   // ── Render ─────────────────────────────────────────────────────
@@ -618,10 +728,12 @@ export function CommentThread({
         <div className="flex gap-2 items-start">
           <Avatar className="w-7 h-7 shrink-0 border"><AvatarFallback className="text-[10px] bg-muted">ME</AvatarFallback></Avatar>
           <div className="flex-1 flex flex-col gap-2">
-            <Textarea
+            <MentionTagTextarea
               value={content}
-              onChange={(e) => setContent(e.target.value)}
-              placeholder="Add a comment..."
+              onChangeValue={setContent}
+              onMentionSelected={handleSelectTopMention}
+              extraPeople={threadParticipants}
+              placeholder="Add a comment... (@mention people or #tag)"
               className="min-h-[50px] text-[14px] resize-none py-2 px-3 bg-transparent border border-border/50 rounded-xl"
             />
             <div className="flex justify-between items-center flex-wrap gap-2">
@@ -683,6 +795,9 @@ export function CommentThread({
               canEditOrDelete={canEditOrDelete}
               onCopySuccess={() => toast({ title: "Copied" })}
               onCopyError={() => toast({ title: "Couldn't copy", variant: "destructive" })}
+              extraPeople={threadParticipants}
+              onInlineSelectMention={handleSelectInlineMention}
+              onNavigateProfile={handleNavigateMentionProfile}
             />
           ))}
         </div>

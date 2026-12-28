@@ -8,6 +8,7 @@ const mock = vi.hoisted(() => ({
   getAllStrict: vi.fn(),
   getStrict: vi.fn(),
   putStrict: vi.fn(),
+  deleteStrict: vi.fn(),
   deleteAll: vi.fn(),
 }));
 
@@ -16,12 +17,14 @@ vi.mock("@/lib/db", () => ({
     getAllStrict: mock.getAllStrict,
     getStrict: mock.getStrict,
     putStrict: mock.putStrict,
+    deleteStrict: mock.deleteStrict,
     deleteAll: mock.deleteAll,
   },
 }));
 
 vi.mock("@/lib/api/stories", () => ({
   createSharedStory: vi.fn(),
+  deleteSharedStory: vi.fn(),
   listSharedStories: vi.fn(),
   markSharedStoryViewed: vi.fn(),
 }));
@@ -218,5 +221,23 @@ describe("local Story expiry cleanup", () => {
 
     expect(mock.deleteAll).not.toHaveBeenCalled();
     expect(result.stories).toEqual([]);
+  });
+
+  it("deletes an owned local Story and refuses deleting another account's Story", async () => {
+    mock.getAllStrict.mockResolvedValue([activeAlice]);
+    mock.deleteStrict.mockResolvedValue(undefined);
+    mock.getStrict.mockResolvedValue(nearExpiryBob);
+
+    await mount("alice");
+    expect(result.stories.map((s) => s.id)).toEqual(["active-alice"]);
+
+    await act(async () => {
+      await result.deleteStory("active-alice");
+    });
+    expect(mock.deleteStrict).toHaveBeenCalledWith("stories", "active-alice");
+    expect(result.stories).toEqual([]);
+
+    await expect(result.deleteStory("near-expiry-bob")).rejects.toThrow(/own Story/i);
+    expect(mock.deleteStrict).toHaveBeenCalledTimes(1);
   });
 });

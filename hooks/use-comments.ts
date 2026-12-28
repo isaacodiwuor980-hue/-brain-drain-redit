@@ -2,7 +2,7 @@ import { useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { idb } from "@/lib/db";
 import { trackEvent } from "@/lib/analytics";
-import { Comment, Post } from "@/lib/types";
+import { Comment, Post, TaggedPersonRef } from "@/lib/types";
 import { buildCommentTree } from "@/lib/comment-tree";
 export type { CommentWithChildren } from "@/lib/comment-tree";
 import { mergeCommentSources } from "@/lib/comment-source";
@@ -199,6 +199,7 @@ export function useComments(postId?: string) {
       content: string;
       authorName: string;
       isConfidential?: boolean;
+      mentions?: TaggedPersonRef[];
     }) => {
       const queryKey = commentQueryKey(variables.postId, ownerId);
       await queryClient.cancelQueries({ queryKey });
@@ -217,6 +218,7 @@ export function useComments(postId?: string) {
         isConfidential: variables.isConfidential,
         isOptimistic: true,
         sourceLinks,
+        mentions: variables.mentions?.length ? variables.mentions : undefined,
       };
       queryClient.setQueryData<Comment[]>(queryKey, (old = []) => [...old, optimisticComment]);
       return { previous, queryKey };
@@ -227,12 +229,14 @@ export function useComments(postId?: string) {
       content,
       authorName,
       isConfidential = false,
+      mentions,
     }: {
       postId: string;
       parentId: string | null;
       content: string;
       authorName: string;
       isConfidential?: boolean;
+      mentions?: TaggedPersonRef[];
     }) => {
       if (!ownerId) throw new Error("Sign in or continue as a guest before replying.");
       const sourceLinks = countSourceLinks(content);
@@ -249,6 +253,7 @@ export function useComments(postId?: string) {
         createdAt: Date.now(),
         isConfidential,
         sourceLinks,
+        mentions: mentions?.length ? mentions : undefined,
       };
 
       if (!isConfidential && env.apiEnabled && env.features.sharedComments && !isGuestUser(user)) {
@@ -266,6 +271,7 @@ export function useComments(postId?: string) {
             deliveryState: "shared",
             isConfidential: false,
             sourceLinks,
+            mentions: mentions?.length ? mentions : undefined,
           } satisfies Comment;
         } catch (error) {
           // Fall back only for the explicit database/deployment flag-off
@@ -621,7 +627,14 @@ export function useComments(postId?: string) {
    */
 
   // Reject before React Query's optimistic callbacks, IndexedDB or analytics.
-  const addComment = (args: { postId: string; parentId: string | null; content: string; authorName: string; isConfidential?: boolean }) =>
+  const addComment = (args: {
+    postId: string;
+    parentId: string | null;
+    content: string;
+    authorName: string;
+    isConfidential?: boolean;
+    mentions?: TaggedPersonRef[];
+  }) =>
     !ownerId
       ? Promise.reject(new Error("Sign in or continue as a guest before replying."))
       : args.isConfidential

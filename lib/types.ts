@@ -212,12 +212,20 @@ export interface Notification {
   createdAt: number;
 }
 
+export interface TaggedPersonRef {
+  id?: string;
+  username: string;
+  displayName: string;
+}
+
 export interface Comment {
   id: string;
   postId: string;
   parentId: string | null;
   authorName: string;
   authorId?: string;
+  /** Optional tagged/mentioned people attached to this comment. */
+  mentions?: TaggedPersonRef[];
   /** Device-local ownership boundary; legacy records without it are withheld. */
   localOwnerId?: string;
   /** Shared comment delivery state; uncertain writes are never auto-replayed. */
@@ -354,6 +362,8 @@ export interface Post {
   topicId: string;
   title?: string; // Add title for Reddit-style posts
   tags?: string[]; // Add tags for flair
+  /** Facebook-style tagged people attached via 'Tag people' or @mention. */
+  mentions?: TaggedPersonRef[];
   content: string;
   postType?: PostType;
   /** Explicit audience; legacy/local posts default to private on cloud replay. */

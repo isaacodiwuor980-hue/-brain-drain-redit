@@ -30,6 +30,7 @@ import {
   type ExpertApplicationInput,
 } from "@/lib/api/community";
 import { ApiError } from "@/lib/api-client";
+import { useAuth } from "@/components/auth/AuthContext";
 import { cn } from "@/lib/utils";
 import { useLocation } from "wouter";
 
@@ -65,6 +66,7 @@ function createOnboardingOperationId(): string {
 export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
   const { toast } = useToast();
   const [, setLocation] = useLocation();
+  const auth = useAuth();
   // Retain the same idempotency key while a transition result is uncertain.
   // This lets the server replay a committed step after a lost HTTP response.
   const pendingOperationIdsRef = useRef(new Map<string, {
@@ -77,6 +79,8 @@ export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
   // unchanged until the user returns to it and explicitly advances forward.
   const [viewStep, setViewStep] = useState<OnboardingStep | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [errorStatus, setErrorStatus] = useState<number | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
   const onCompleteRef = useRef(onComplete);
   useEffect(() => { onCompleteRef.current = onComplete; }, [onComplete]);
 
@@ -92,6 +96,14 @@ export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      if (auth?.isGuest) {
+        await Promise.resolve();
+        if (cancelled) return;
+        setErrorStatus(401);
+        setError("Sign in to save account onboarding across devices, or head back to the Home Feed as a guest.");
+        setPhase("step");
+        return;
+      }
       try {
         // Start an onboarding row if none exists yet.
         await onboardingApi.start();
@@ -99,6 +111,8 @@ export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
         if (cancelled) return;
         setState(s);
         setViewStep(null);
+        setError(null);
+        setErrorStatus(null);
         setProfileScratch({
           displayName: typeof s.scratch.displayName === "string" ? s.scratch.displayName : "",
           bio: typeof s.scratch.bio === "string" ? s.scratch.bio : "",
@@ -115,15 +129,17 @@ export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
         setPhase("step");
       } catch (err) {
         if (cancelled) return;
+        const status = err instanceof ApiError ? err.status : null;
         const msg = err instanceof ApiError
           ? (err.status === 401 ? "Please sign in to continue." : `Server error (${err.status}).`)
           : "Network error.";
+        setErrorStatus(status);
         setError(msg);
         setPhase("step");
       }
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [retryNonce, auth?.isGuest]);
 
   // ----- Advance to next step ---------------------------------------------
   const advance = useCallback(async (nextStep: OnboardingStep, scratch?: Record<string, unknown>) => {
@@ -237,10 +253,32 @@ export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
   }
 
   if (error) {
+    const needsAuth = errorStatus === 401 || Boolean(auth?.isGuest);
     return (
       <div className="max-w-md mx-auto px-4 py-12 text-center space-y-4">
         <p className="text-sm text-muted-foreground">{error}</p>
-        <Button onClick={() => window.location.reload()}>Retry</Button>
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          {needsAuth && auth?.openSignIn && (
+            <Button onClick={() => auth.openSignIn?.()}>Sign in</Button>
+          )}
+          {needsAuth && auth?.openSignUp && (
+            <Button variant="outline" onClick={() => auth.openSignUp?.()}>Create account</Button>
+          )}
+          {!auth?.isGuest && (
+            <Button
+              variant={needsAuth ? "outline" : "default"}
+              onClick={() => {
+                setError(null);
+                setErrorStatus(null);
+                setPhase("loading");
+                setRetryNonce((n) => n + 1);
+              }}
+            >
+              Retry
+            </Button>
+          )}
+          <Button variant="ghost" onClick={() => setLocation("/")}>Back to Home Feed</Button>
+        </div>
       </div>
     );
   }

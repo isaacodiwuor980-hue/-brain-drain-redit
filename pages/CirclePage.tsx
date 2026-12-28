@@ -1,12 +1,14 @@
-import { useEffect, useState } from "react";
-import { Link, useParams } from "wouter";
+import { Suspense, lazy, useEffect, useState } from "react";
+import { Link, useLocation, useParams } from "wouter";
 import {
   Activity,
   ArrowLeft,
   BookOpen,
+  BrainCircuit,
   FolderX,
   Info,
   MessageCircle,
+  Plus,
   Shield,
   Stethoscope,
   Gamepad2,
@@ -48,8 +50,23 @@ import {
   type CirclePageTabId,
 } from "@/lib/circle-page";
 import { getRoomRole } from "@/lib/room-logic";
-import { displayNameOr, userIdOr } from "@/lib/user-data";
+import { displayNameOr, isGuestUser, userIdOr } from "@/lib/user-data";
 import type { Post } from "@/lib/types";
+import type { PostPublicationOutcome } from "@/lib/post-publication";
+import { idb } from "@/lib/db";
+import { LOCAL_POSTS_CHANGED_EVENT } from "@/hooks/use-my-posts";
+import {
+  extractCircleKnowledgeTags,
+  useKnowledgeCatalogue,
+} from "@/hooks/use-knowledge-catalogue";
+
+const PostCreator = lazy(() =>
+  import("@/components/feed/PostCreator").then((m) => ({ default: m.PostCreator })),
+);
+
+function currentTimestampMs(): number {
+  return Date.now();
+}
 
 /**
  * The Circle page — the group-style home for one Circle.
@@ -130,11 +147,14 @@ function CircleView({ circleId }: { circleId: string }) {
   const { checkins, addCheckin } = useCheckins();
   const { user } = useAuth();
   const { toast } = useToast();
+  const [, setLocation] = useLocation();
 
   const community = communities.find((c) => c.id === circleId);
   const { entries: libraryEntries, addLibraryEntry } = useRoomLibrary(community?.id);
+  const { postsForCircle, brainsForKeywords, refreshCatalogue } = useKnowledgeCatalogue(communities);
 
   const [activeTab, setActiveTab] = useState<CirclePageTabId>("discussion");
+  const [isComposerOpen, setIsComposerOpen] = useState(false);
   const [moodScore, setMoodScore] = useState(0);
   const [checkinMessage, setCheckinMessage] = useState("");
   const [circleMembers, setCircleMembers] = useState<SharedCircleMember[]>([]);
@@ -412,6 +432,56 @@ function CircleView({ circleId }: { circleId: string }) {
   const remaining = Math.max(community.memberCount - peoplePreview.length, 0);
   const aboutRows = circleAboutRows(community);
   const filesGap = circleFilesUnavailable();
+  const circlePosts = postsForCircle(community.id);
+  const circleKeywords = [community.name, ...extractCircleKnowledgeTags(community)];
+  const relatedBrains = brainsForKeywords(circleKeywords);
+  const discussionActivity: Post[] = [
+    ...circlePosts,
+    ...circleCheckins.map((checkin) => {
+      const mood =
+        moodEmojis.find((option) => option.score === checkin.moodScore)?.emoji ?? "😐";
+      return {
+        id: `checkin-${checkin.id}`,
+        userId: checkin.userId,
+        topicId: checkin.circleId || "community",
+        content: `${mood} ${checkin.message || "Checked in"}`,
+        postType: "post",
+        reactions: { repost: 0 },
+        commentCount: checkin.replies?.length || 0,
+        repostCount: 0,
+        createdAt: checkin.createdAt,
+        authorName: checkin.userId === currentUserId ? currentDisplayName : checkin.userId,
+        communityId: checkin.circleId,
+        communityName: community.name,
+      } satisfies Post;
+    }),
+  ].sort((a, b) => b.createdAt - a.createdAt);
+
+  const handleSaveCirclePost = async (post: Post): Promise<PostPublicationOutcome> => {
+    const record: Post = {
+      ...post,
+      id: post.id || crypto.randomUUID(),
+      userId: currentUserId,
+      localOwnerId: currentUserId,
+      localOnly: true,
+      communityId: post.communityId || community.id,
+      communityName: post.communityName || community.name,
+      createdAt: post.createdAt || currentTimestampMs(),
+    };
+    await idb.putStrict("posts", record);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent(LOCAL_POSTS_CHANGED_EVENT, { detail: { ownerId: currentUserId } }),
+      );
+    }
+    refreshCatalogue();
+    return {
+      status: "saved-locally",
+      postId: record.id,
+      reason: isGuestUser(user) ? "guest-session" : "local-only-build",
+      reviewQueued: false,
+    };
+  };
 
   return (
     <div className="mx-auto max-w-5xl pb-16">
@@ -648,45 +718,38 @@ function CircleView({ circleId }: { circleId: string }) {
               )}
 
               <div className="space-y-4">
-                <h2 className="flex items-center gap-2 border-b pb-2 text-sm font-semibold">
-                  <MessageCircle className="h-4 w-4" /> Recent activity
-                </h2>
-                {circleCheckins.length === 0 ? (
+                <div className="flex items-center justify-between border-b pb-2 gap-2">
+                  <h2 className="flex items-center gap-2 text-sm font-semibold">
+                    <MessageCircle className="h-4 w-4" /> Recent activity
+                  </h2>
+                  {canParticipate && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 rounded-full text-xs gap-1"
+                      onClick={() => setIsComposerOpen(true)}
+                    >
+                      <Plus className="h-3.5 w-3.5" /> New Circle post
+                    </Button>
+                  )}
+                </div>
+                {discussionActivity.length === 0 ? (
                   <p className="py-4 text-center text-sm text-muted-foreground">
                     {CIRCLE_DISCUSSION_EMPTY}
                   </p>
                 ) : (
                   <div className="space-y-4">
-                    {circleCheckins.map((checkin) => {
-                      const mood =
-                        moodEmojis.find((option) => option.score === checkin.moodScore)?.emoji ??
-                        "😐";
-                      const post: Post = {
-                        id: `checkin-${checkin.id}`,
-                        userId: checkin.userId,
-                        topicId: checkin.circleId || "community",
-                        content: `${mood} ${checkin.message || "Checked in"}`,
-                        postType: "post",
-                        reactions: { repost: 0 },
-                        commentCount: checkin.replies?.length || 0,
-                        repostCount: 0,
-                        createdAt: checkin.createdAt,
-                        authorName:
-                          checkin.userId === currentUserId ? currentDisplayName : checkin.userId,
-                        communityId: checkin.circleId,
-                        communityName: community.name,
-                      };
-                      return (
-                        <PostCard
-                          key={checkin.id}
-                          post={post}
-                          onReact={() => {
-                            /* Voting is unavailable for check-ins too. */
-                          }}
-                          authorName={post.authorName}
-                        />
-                      );
-                    })}
+                    {discussionActivity.map((item) => (
+                      <PostCard
+                        key={item.id}
+                        post={item}
+                        onReact={() => {
+                          /* Voting is unavailable inside local Circle activity too. */
+                        }}
+                        authorName={item.authorName}
+                      />
+                    ))}
                   </div>
                 )}
               </div>
@@ -770,7 +833,7 @@ function CircleView({ circleId }: { circleId: string }) {
                         disabled={!libraryTitle.trim() || !librarySummary.trim()}
                         onClick={async () => {
                           try {
-                            const now = Date.now();
+                            const now = currentTimestampMs();
                             await addLibraryEntry({
                               id: crypto.randomUUID(),
                               roomId: community.id,
@@ -918,12 +981,14 @@ function CircleView({ circleId }: { circleId: string }) {
               {community.tags && community.tags.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
                   {community.tags.map((tag) => (
-                    <span
+                    <button
                       key={tag}
-                      className="rounded-full bg-muted/60 px-2 py-0.5 text-xs font-medium text-muted-foreground"
+                      type="button"
+                      onClick={() => setLocation(`/community?q=${encodeURIComponent(tag)}`)}
+                      className="rounded-full bg-muted/60 hover:bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
                     >
                       #{tag}
-                    </span>
+                    </button>
                   ))}
                 </div>
               )}
@@ -998,6 +1063,20 @@ function CircleView({ circleId }: { circleId: string }) {
                 </li>
               )}
             </ul>
+            {community.tags && community.tags.length > 0 && (
+              <div className="flex flex-wrap gap-1 pt-1">
+                {community.tags.slice(0, 6).map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => setLocation(`/community?q=${encodeURIComponent(tag)}`)}
+                    className="rounded-full bg-muted/60 hover:bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground hover:text-foreground transition-colors"
+                  >
+                    #{tag}
+                  </button>
+                ))}
+              </div>
+            )}
             <Button
               variant="outline"
               size="sm"
@@ -1007,6 +1086,33 @@ function CircleView({ circleId }: { circleId: string }) {
               See About
             </Button>
           </section>
+
+          {relatedBrains.length > 0 && (
+            <section className="space-y-2.5 rounded-[16px] border p-4">
+              <div className="flex items-center justify-between">
+                <h2 className="flex items-center gap-1.5 text-sm font-semibold">
+                  <BrainCircuit className="h-3.5 w-3.5 text-primary" /> Related Brains
+                </h2>
+                <Link href="/library" className="text-xs font-medium text-primary hover:underline">
+                  Library
+                </Link>
+              </div>
+              <ul className="space-y-1.5">
+                {relatedBrains.slice(0, 5).map((brain) => (
+                  <li key={brain.id}>
+                    <button
+                      type="button"
+                      onClick={() => setLocation(`/library?brainId=${encodeURIComponent(brain.id)}`)}
+                      className="w-full text-left rounded-xl border border-border/40 bg-card/50 hover:border-primary/40 hover:bg-muted/30 p-2.5 transition-colors"
+                    >
+                      <p className="text-xs font-semibold text-foreground truncate">{brain.title}</p>
+                      <p className="text-[11px] text-muted-foreground truncate">{brain.category}</p>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           <section className="space-y-3 rounded-[16px] border p-4">
             <div className="flex items-center justify-between">
@@ -1069,6 +1175,18 @@ function CircleView({ circleId }: { circleId: string }) {
           />
         </aside>
       </div>
+
+      {isComposerOpen && (
+        <Suspense fallback={null}>
+          <PostCreator
+            isOpen={isComposerOpen}
+            onClose={() => setIsComposerOpen(false)}
+            onPostCreated={handleSaveCirclePost}
+            communities={communities.map((c) => ({ id: c.id, name: c.name }))}
+            initialCommunityId={community.id}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

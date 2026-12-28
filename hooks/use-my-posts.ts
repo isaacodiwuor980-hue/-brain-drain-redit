@@ -2,6 +2,8 @@ import { useEffect, useSyncExternalStore } from "react";
 import { idb } from "@/lib/db";
 import type { Post } from "@/lib/types";
 
+export const LOCAL_POSTS_CHANGED_EVENT = "bd:local-posts-changed";
+
 interface MyPostsState {
   ownerId: string | null;
   posts: Post[];
@@ -64,6 +66,9 @@ export async function deleteMyLocalPost(ownerId: string, postId: string): Promis
   emit({ ownerId, posts: currentPosts.filter((post) => post.id !== postId), isLoading: false });
   try {
     await idb.deleteStrict("posts", postId);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent(LOCAL_POSTS_CHANGED_EVENT, { detail: { ownerId, postId } }));
+    }
     if (storeRevision !== revision || activeLoadKey !== ownerId) return;
   } catch (error) {
     if (storeRevision === revision && activeLoadKey === ownerId) {

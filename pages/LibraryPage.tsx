@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import { format } from "date-fns";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -13,11 +13,35 @@ import { useDatabase } from "@/hooks/use-database";
 import { BrainCard } from "@/components/BrainCard";
 import { PublicBrainLibrary, type DeviceWorkspaceIntent } from "./PublicBrainLibrary";
 import { useAuth } from "@/components/auth/AuthContext";
+import { extractBrainKnowledgeTags } from "@/hooks/use-knowledge-catalogue";
+
+function collectBrainFocusTags(brains: readonly Brain[]): string[] {
+  const counts = new Map<string, { label: string; count: number }>();
+  for (const brain of brains) {
+    for (const tag of extractBrainKnowledgeTags(brain)) {
+      const key = tag.toLowerCase();
+      const entry = counts.get(key) ?? { label: tag, count: 0 };
+      entry.count += 1;
+      counts.set(key, entry);
+    }
+  }
+  return [...counts.values()]
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+    .slice(0, 12)
+    .map((entry) => entry.label);
+}
 
 /** A5: Local brains — private workspace. repo_status is "private" or undefined. */
 function LocalBrainsTab({ onView }: { onView: (brain: Brain) => void }) {
-  const { localBrains: brains } = useDatabase();
+  const { localBrains: brains = [] } = useDatabase();
+  const [selectedTag, setSelectedTag] = useState<string>("");
   const localBrains = brains.filter((b) => !b.repo_status || b.repo_status === "private");
+  const focusTags = useMemo(() => collectBrainFocusTags(localBrains), [localBrains]);
+  const visibleBrains = selectedTag
+    ? localBrains.filter((b) =>
+        extractBrainKnowledgeTags(b).some((t) => t.toLowerCase() === selectedTag.toLowerCase()),
+      )
+    : localBrains;
   if (localBrains.length === 0) {
     return (
       <div className="p-12 text-center border border-dashed border-border/50 rounded-[16px] bg-card/30">
@@ -30,8 +54,40 @@ function LocalBrainsTab({ onView }: { onView: (brain: Brain) => void }) {
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">Your private workspace — these brains are not shared.</p>
+      {focusTags.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setSelectedTag("")}
+            className={`rounded-full px-2.5 py-1 text-xs font-medium border transition-colors ${
+              !selectedTag
+                ? "border-primary bg-primary/15 text-primary font-semibold"
+                : "border-border/50 bg-muted/40 text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            All ({localBrains.length})
+          </button>
+          {focusTags.map((tag) => {
+            const active = selectedTag.toLowerCase() === tag.toLowerCase();
+            return (
+              <button
+                key={tag}
+                type="button"
+                onClick={() => setSelectedTag(active ? "" : tag)}
+                className={`rounded-full px-2.5 py-1 text-xs font-medium border transition-colors ${
+                  active
+                    ? "border-primary bg-primary/15 text-primary font-semibold"
+                    : "border-border/50 bg-muted/40 text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                #{tag}
+              </button>
+            );
+          })}
+        </div>
+      )}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {localBrains.map((b) => <BrainCard key={b.id} brain={b} onClick={() => onView(b)} />)}
+        {visibleBrains.map((b) => <BrainCard key={b.id} brain={b} onClick={() => onView(b)} />)}
       </div>
     </div>
   );
@@ -39,8 +95,15 @@ function LocalBrainsTab({ onView }: { onView: (brain: Brain) => void }) {
 
 /** A5: Published brains — shared knowledge assets. repo_status === "public_repo". */
 function PublishedBrainsTab({ onView }: { onView: (brain: Brain) => void }) {
-  const { localBrains: brains } = useDatabase();
+  const { localBrains: brains = [] } = useDatabase();
+  const [selectedTag, setSelectedTag] = useState<string>("");
   const published = brains.filter((b) => b.repo_status === "public_repo");
+  const focusTags = useMemo(() => collectBrainFocusTags(published), [published]);
+  const visiblePublished = selectedTag
+    ? published.filter((b) =>
+        extractBrainKnowledgeTags(b).some((t) => t.toLowerCase() === selectedTag.toLowerCase()),
+      )
+    : published;
   if (published.length === 0) {
     return (
       <div className="p-12 text-center border border-dashed border-border/50 rounded-[16px] bg-card/30">
@@ -53,8 +116,40 @@ function PublishedBrainsTab({ onView }: { onView: (brain: Brain) => void }) {
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">Published brains are shared knowledge assets — only deliberately selected content is here.</p>
+      {focusTags.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setSelectedTag("")}
+            className={`rounded-full px-2.5 py-1 text-xs font-medium border transition-colors ${
+              !selectedTag
+                ? "border-primary bg-primary/15 text-primary font-semibold"
+                : "border-border/50 bg-muted/40 text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            All ({published.length})
+          </button>
+          {focusTags.map((tag) => {
+            const active = selectedTag.toLowerCase() === tag.toLowerCase();
+            return (
+              <button
+                key={tag}
+                type="button"
+                onClick={() => setSelectedTag(active ? "" : tag)}
+                className={`rounded-full px-2.5 py-1 text-xs font-medium border transition-colors ${
+                  active
+                    ? "border-primary bg-primary/15 text-primary font-semibold"
+                    : "border-border/50 bg-muted/40 text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                #{tag}
+              </button>
+            );
+          })}
+        </div>
+      )}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {published.map((b) => <BrainCard key={b.id} brain={b} onClick={() => onView(b)} />)}
+        {visiblePublished.map((b) => <BrainCard key={b.id} brain={b} onClick={() => onView(b)} />)}
       </div>
     </div>
   );
@@ -198,6 +293,38 @@ function TimelineTab({ onView }: { onView: (brain: Brain) => void }) {
   );
 }
 
+function CirclesKnowledgeSection({
+  onSelectTag,
+}: {
+  onSelectTag: (tag: string) => void;
+}) {
+  const { localBrains: brains = [] } = useDatabase();
+  const focusTags = useMemo(() => collectBrainFocusTags(brains), [brains]);
+  if (focusTags.length === 0) return null;
+  return (
+    <div className="mt-6 rounded-2xl border border-border/50 bg-card/30 p-5 text-left space-y-2.5">
+      <h3 className="text-sm font-semibold text-foreground">
+        Jump from your Brain knowledge areas into Circles
+      </h3>
+      <p className="text-xs text-muted-foreground">
+        Select any category or tag from your Brain Library to browse matching Circles.
+      </p>
+      <div className="flex flex-wrap gap-1.5">
+        {focusTags.map((tag) => (
+          <button
+            key={tag}
+            type="button"
+            onClick={() => onSelectTag(tag)}
+            className="rounded-full border border-border/50 bg-muted/40 hover:bg-muted px-3 py-1 text-xs font-medium text-foreground transition-colors"
+          >
+            #{tag}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function LibraryContent({
   onBackToPublic,
   initialAction = null,
@@ -205,6 +332,7 @@ function LibraryContent({
   onBackToPublic?: () => void;
   initialAction?: "wizard" | "interview" | "samples" | null;
 }) {
+  const [, setLocation] = useLocation();
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [selectedBrain, setSelectedBrain] = useState<Brain | null>(null);
   // B9: detail-dialog state — brain cards were dead clicks (onClick no-op)
@@ -309,6 +437,9 @@ function LibraryContent({
                   Browse Circles
                 </Link>
               </Button>
+              <CirclesKnowledgeSection
+                onSelectTag={(tag) => setLocation(`/community?q=${encodeURIComponent(tag)}`)}
+              />
             </div>
           </TabsContent>
 
@@ -347,9 +478,43 @@ function LibraryContent({
               <span className="text-muted-foreground">Type</span>
               <span className="font-medium text-foreground capitalize">{detailBrain?.brain_type ?? "decision"}</span>
             </div>
-            <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">Tags</span>
-              <span className="font-medium text-foreground">{detailBrain?.tags?.length ?? 0}</span>
+            {detailBrain?.category && (
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Category</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const cat = detailBrain.category;
+                    setDetailBrain(null);
+                    setLocation(`/community?q=${encodeURIComponent(cat)}`);
+                  }}
+                  className="font-medium text-primary hover:underline"
+                >
+                  {detailBrain.category}
+                </button>
+              </div>
+            )}
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-muted-foreground shrink-0">Tags</span>
+              {detailBrain?.tags && detailBrain.tags.length > 0 ? (
+                <div className="flex flex-wrap justify-end gap-1">
+                  {detailBrain.tags.map((tag) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => {
+                        setDetailBrain(null);
+                        setLocation(`/search?q=${encodeURIComponent(tag)}`);
+                      }}
+                      className="rounded-full bg-muted hover:bg-muted/80 px-2 py-0.5 text-xs font-medium text-foreground"
+                    >
+                      #{tag}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <span className="font-medium text-foreground">0</span>
+              )}
             </div>
             <div className="flex items-center justify-between">
               <span className="text-muted-foreground">Visibility</span>
@@ -358,6 +523,20 @@ function LibraryContent({
               </span>
             </div>
           </div>
+          {detailBrain && (detailBrain.category || (detailBrain.tags && detailBrain.tags.length > 0)) && (
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full"
+              onClick={() => {
+                const term = detailBrain.category || detailBrain.tags?.[0] || "";
+                setDetailBrain(null);
+                setLocation(`/community?q=${encodeURIComponent(term)}`);
+              }}
+            >
+              <Users className="w-4 h-4 mr-2" /> Find matching Circles
+            </Button>
+          )}
           {detailBrain?.repo_status === "public_repo" && (
             <Button
               className="w-full"

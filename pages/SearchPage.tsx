@@ -106,7 +106,8 @@ export function SearchPage() {
   const localSearchPending = Boolean(ownerId) && !localSearchReady;
 
   // Phase 4 — server-side user search (3+ characters, debounced by the hook).
-  const userSearch = useUserSearch(query);
+  const peopleSearchTerm = query.trim().replace(/^@+/, "");
+  const userSearch = useUserSearch(peopleSearchTerm);
   const followUser = useFollowUser();
   const handleFollow = (userId: string) => {
     if (!followUser.isFeatureEnabled || followUser.isPending) return;
@@ -194,13 +195,16 @@ export function SearchPage() {
   };
 
   // Filtered collections
-  const q = query.trim().toLowerCase();
+  const rawQuery = query.trim().toLowerCase();
+  const q = rawQuery.replace(/^[@#]+/, "");
 
   const matchingCircles = useMemo(() => {
     if (!q) return [];
     return communities.filter(circle =>
       circle.name.toLowerCase().includes(q) ||
-      circle.description.toLowerCase().includes(q)
+      circle.description.toLowerCase().includes(q) ||
+      (circle.category && circle.category.toLowerCase().includes(q)) ||
+      (circle.tags && circle.tags.some(t => t.toLowerCase().replace(/^#+/, "").includes(q)))
     );
   }, [communities, q]);
 
@@ -210,7 +214,7 @@ export function SearchPage() {
       b.title.toLowerCase().includes(q) || 
       b.description.toLowerCase().includes(q) || 
       b.category.toLowerCase().includes(q) ||
-      (b.tags && b.tags.some(t => t.toLowerCase().includes(q)))
+      (b.tags && b.tags.some(t => t.toLowerCase().replace(/^#+/, "").includes(q)))
     );
   }, [brains, q]);
 
@@ -218,13 +222,47 @@ export function SearchPage() {
     if (!q) return [];
     return posts.filter(p => 
       p.content.toLowerCase().includes(q) || 
+      (p.title && p.title.toLowerCase().includes(q)) ||
+      (p.questionDetails && p.questionDetails.toLowerCase().includes(q)) ||
+      (p.answeredQuestionTitle && p.answeredQuestionTitle.toLowerCase().includes(q)) ||
+      (p.communityName && p.communityName.toLowerCase().includes(q)) ||
       (p.authorName && p.authorName.toLowerCase().includes(q)) ||
-      (p.tags && p.tags.some(t => t.toLowerCase().includes(q)))
+      (p.tags && p.tags.some(t => t.toLowerCase().replace(/^#+/, "").includes(q))) ||
+      (p.mentions &&
+        p.mentions.some(
+          m =>
+            m.username.toLowerCase().includes(q) ||
+            m.displayName.toLowerCase().includes(q),
+        ))
     );
   }, [posts, q]);
 
+  const suggestedTags = useMemo(() => {
+    const counts = new Map<string, number>();
+    const add = (raw?: string | null) => {
+      const clean = (raw ?? "").trim().replace(/^#+/, "");
+      if (!clean || clean.toLowerCase() === "general") return;
+      counts.set(clean, (counts.get(clean) ?? 0) + 1);
+    };
+    for (const b of brains) {
+      add(b.category);
+      b.tags?.forEach(add);
+    }
+    for (const p of posts) {
+      p.tags?.forEach(add);
+      add(p.communityName);
+    }
+    for (const c of communities) {
+      add(c.category);
+      c.tags?.forEach(add);
+    }
+    return [...counts.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 10)
+      .map(([tag]) => tag);
+  }, [brains, posts, communities]);
 
-  const peopleQueryReady = query.trim().length >= 3;
+  const peopleQueryReady = peopleSearchTerm.length >= 3;
   const matchingPeople = peopleQueryReady && Array.isArray(userSearch.data) ? userSearch.data : [];
   const totalResults = matchingCircles.length + matchingBrains.length + matchingPosts.length + matchingPeople.length;
   const isLoading = circlesLoading || userSearch.isLoading || localSearchPending;
@@ -268,6 +306,25 @@ export function SearchPage() {
                 Type at least 3 characters to search public profiles that opted into discovery.
                 Following stays paused until its release gates open.
               </p>
+            </div>
+          )}
+          {suggestedTags.length > 0 && (
+            <div className="mb-5">
+              <h2 className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2.5">
+                Tags from your Brains, Circles &amp; Posts
+              </h2>
+              <div className="flex flex-wrap gap-1.5">
+                {suggestedTags.map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => handleRecentClick(tag)}
+                    className="inline-flex items-center rounded-full border border-border/50 bg-muted/40 hover:bg-muted px-3 py-1 text-xs font-medium text-foreground transition-colors"
+                  >
+                    #{tag}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
           <div className="flex justify-between items-center mb-4">
@@ -386,6 +443,20 @@ export function SearchPage() {
                             <p className="text-xs text-muted-foreground line-clamp-2 mt-1">
                               {brain.description}
                             </p>
+                            {brain.tags && brain.tags.length > 0 && (
+                              <div className="flex flex-wrap gap-1 mt-2">
+                                {brain.tags.slice(0, 3).map((tag) => (
+                                  <button
+                                    key={tag}
+                                    type="button"
+                                    onClick={() => setQuery(tag)}
+                                    className="rounded-full bg-muted/60 hover:bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground hover:text-foreground transition-colors"
+                                  >
+                                    #{tag}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
                           </div>
                           <div className="flex items-center gap-2 mt-4 pt-3 border-t border-border/40">
                             <Button 
@@ -477,9 +548,19 @@ export function SearchPage() {
                           <p className="text-sm text-foreground/90 line-clamp-2">
                             {post.content}
                           </p>
-                          <div className="flex items-center gap-3 text-xs text-muted-foreground pt-1">
+                          <div className="flex items-center flex-wrap gap-2 text-xs text-muted-foreground pt-1">
                             <span>💬 {post.commentCount || 0}</span>
                             {post.type && <span className="uppercase text-[10px] bg-muted px-1.5 py-0.5 rounded font-mono">{post.type}</span>}
+                            {post.mentions?.slice(0, 2).map((m) => (
+                              <span key={m.username} className="text-[11px] font-medium text-primary">
+                                @{m.username}
+                              </span>
+                            ))}
+                            {post.tags?.slice(0, 3).map((tag) => (
+                              <span key={tag} className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+                                #{tag}
+                              </span>
+                            ))}
                           </div>
                         </button>
                       ))}

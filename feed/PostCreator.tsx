@@ -38,8 +38,10 @@ import {
   StickyNote,
   Code,
   FileText,
+  UserPlus,
+  Hash,
 } from "lucide-react";
-import { BrainData, Post, PostEvent, PostType, NoteAttachment } from "@/lib/types";
+import { BrainData, Post, PostEvent, PostType, NoteAttachment, TaggedPersonRef } from "@/lib/types";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { saveBrainGuarded } from "@/lib/brain-freeze";
 import { useToast } from "@/hooks/use-toast";
@@ -48,6 +50,17 @@ import { useAuth } from "@/components/auth/AuthContext";
 import { userIdOr, displayNameOr } from "@/lib/user-data";
 import { NOTE_BACKGROUNDS, isNoteBackground } from "@/lib/note-backgrounds";
 import { describePostPublicationOutcome, getPostSubmissionIdentity, type PostPublicationNotice, type PostPublicationOutcome, type PostSubmissionIdentity } from "@/lib/post-publication";
+import { MentionTagTextarea } from "./MentionTagTextarea";
+import { useMentionCandidates } from "@/hooks/use-mention-candidates";
+import {
+  cleanUsernameHandle,
+  extractHashtagsFromText,
+  MAX_MENTIONS_PER_ITEM,
+  MAX_POST_TAGS,
+  mergeTags,
+  parseTagInputTokens,
+  resolveMentionsForContent,
+} from "@/lib/tagging";
 
 const WizardModal = lazy(() =>
   import("@/components/WizardModal").then((module) => ({ default: module.WizardModal })),
@@ -116,6 +129,7 @@ interface PostCreatorProps {
   onClose: () => void;
   onPostCreated: (post: Post) => Promise<PostPublicationOutcome>;
   communities?: CommunityOption[];
+  initialCommunityId?: string;
   postType?: PostType;
   existingQuestions?: QuestionTarget[];
   initialSelectedQuestion?: QuestionTarget | null;
@@ -130,6 +144,7 @@ export function PostCreator({
   onClose,
   onPostCreated,
   communities = [],
+  initialCommunityId,
   postType: initialPostType = "post",
   existingQuestions = [],
   initialSelectedQuestion = null,
@@ -157,6 +172,9 @@ export function PostCreator({
   const [postTitle, setPostTitle] = useState("");
   const [postTags, setPostTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState("");
+  const [taggedPeople, setTaggedPeople] = useState<TaggedPersonRef[]>([]);
+  const [isTagPeopleOpen, setIsTagPeopleOpen] = useState(false);
+  const [tagPeopleQuery, setTagPeopleQuery] = useState("");
   const [questionDetails, setQuestionDetails] = useState("");
   const [selectedCommunityId, setSelectedCommunityId] = useState("");
   const [audience, setAudience] = useState<"private" | "public" | "circle">("private");
@@ -194,6 +212,61 @@ export function PostCreator({
   const [isWizardOpen, setIsWizardOpen] = useState(false);
   const { toast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const { people: mentionPeopleCandidates, tags: suggestedHashtags, isSearchingUsers: isSearchingTagPeople } =
+    useMentionCandidates({
+      mentionQuery: isTagPeopleOpen ? tagPeopleQuery : "",
+      tagQuery: tagInput,
+    });
+
+  const addTaggedPerson = (person: TaggedPersonRef) => {
+    const cleanHandle = cleanUsernameHandle(person.username);
+    if (!cleanHandle) return;
+    setTaggedPeople((prev) => {
+      if (prev.some((item) => cleanUsernameHandle(item.username).toLowerCase() === cleanHandle.toLowerCase())) {
+        return prev;
+      }
+      if (prev.length >= MAX_MENTIONS_PER_ITEM) {
+        toast({
+          title: "Tag limit reached",
+          description: `You can tag up to ${MAX_MENTIONS_PER_ITEM} people per post.`,
+          variant: "destructive",
+        });
+        return prev;
+      }
+      return [
+        ...prev,
+        {
+          ...(person.id ? { id: person.id } : {}),
+          username: cleanHandle,
+          displayName: person.displayName?.trim() || cleanHandle,
+        },
+      ];
+    });
+  };
+
+  const removeTaggedPerson = (username: string) => {
+    const target = cleanUsernameHandle(username).toLowerCase();
+    setTaggedPeople((prev) => prev.filter((item) => cleanUsernameHandle(item.username).toLowerCase() !== target));
+  };
+
+  const addTagsFromInput = (raw = tagInput) => {
+    const parsed = parseTagInputTokens(raw);
+    if (parsed.length === 0) {
+      setTagInput("");
+      return postTags;
+    }
+    const merged = mergeTags(postTags, parsed);
+    if (postTags.length + parsed.length > MAX_POST_TAGS && merged.length >= MAX_POST_TAGS) {
+      toast({
+        title: "Tag limit reached",
+        description: `Use up to ${MAX_POST_TAGS} tags per post.`,
+        variant: "destructive",
+      });
+    }
+    setPostTags(merged);
+    setTagInput("");
+    return merged;
+  };
 
   // Part 2 Task 1: Note attachments (photo/text/html) — inline-visible in feed.
   const [noteAttachments, setNoteAttachments] = useState<NoteAttachment[]>([]);
@@ -210,8 +283,11 @@ export function PostCreator({
       if (initialSelectedQuestion) {
         setSelectedQuestion(initialSelectedQuestion);
       }
+      if (initialCommunityId) {
+        setSelectedCommunityId(initialCommunityId);
+      }
     }
-  }, [initialPostType, initialSelectedQuestion, isOpen]);
+  }, [initialCommunityId, initialPostType, initialSelectedQuestion, isOpen]);
 
   // E3: local-only draft autosave (debounced). Text fields only — media blobs
   // and note attachments are never persisted (composer-draft.ts). Only runs
@@ -331,6 +407,9 @@ export function PostCreator({
     setPostTitle("");
     setPostTags([]);
     setTagInput("");
+    setTaggedPeople([]);
+    setIsTagPeopleOpen(false);
+    setTagPeopleQuery("");
     setQuestionDetails("");
     setSelectedCommunityId("");
     setAudience("private");
@@ -445,18 +524,6 @@ export function PostCreator({
       });
       return;
     }
-    const audienceLabel =
-      audience === "private"
-        ? "Private — only you can see it"
-        : audience === "circle"
-          ? "Circle — current members can see it after moderation"
-          : "Public — anyone can see it after moderation";
-    if (
-      !window.confirm(
-        `Audience: ${audienceLabel}. New posts remain pending moderation until approved. Continue?`,
-      )
-    )
-      return;
     setIsPublishing(true);
     try {
       // Retries of an unchanged draft reuse the same idempotency key. If
@@ -470,10 +537,23 @@ export function PostCreator({
       toast({ ...notice });
 
       // Every returned non-published outcome has a durable device-local copy.
-      // Keep the editor open for review, but let Close explain that the last
-      // submitted version remains saved instead of calling it unsaved.
+      // Keep the editor open for uncertain/rejected sends, while closing cleanly
+      // when local-only persistence is the expected behavior on this build.
       if (outcome.status !== "published") {
         setHasDeviceSavedDraft(true);
+        const isExpectedLocalSave =
+          outcome.status === "saved-locally" &&
+          (outcome.reason === "local-only-build" ||
+            outcome.reason === "guest-session" ||
+            outcome.reason === "shared-posts-disabled");
+        if (isExpectedLocalSave) {
+          submissionIdentityRef.current = null;
+          setPublicationNotice(null);
+          clearComposerDraft();
+          setIsWizardOpen(false);
+          reset();
+          onClose();
+        }
         return;
       }
 
@@ -502,6 +582,7 @@ export function PostCreator({
     // also catches programmatic calls and keyboard Enter spam.
     if (isPublishing) return;
     const trimmedContent = content.trim();
+    const committedTags = addTagsFromInput(tagInput);
     // Phase 6: resolve the Deposit payload once for all post branches.
     const deposit = buildDeposit();
 
@@ -516,17 +597,26 @@ export function PostCreator({
       }
 
       const community = communities.find((c) => c.id === selectedCommunityId);
+      const questionCorpus = [trimmedContent, questionDetails.trim()].filter(Boolean).join("\n");
+      const resolvedTags = mergeTags(committedTags, extractHashtagsFromText(questionCorpus));
+      const resolvedMentions = resolveMentionsForContent(
+        questionCorpus,
+        taggedPeople,
+        mentionPeopleCandidates,
+      );
       const newPost: Post = {
         id: crypto.randomUUID(),
         userId: currentUserId,
         authorName: currentDisplayName,
         topicId: "general",
+        tags: resolvedTags.length > 0 ? resolvedTags : undefined,
+        mentions: resolvedMentions.length > 0 ? resolvedMentions : undefined,
         content: trimmedContent,
         audience,
         postType: "question",
         questionDetails: questionDetails.trim() || undefined,
-        communityId: audience === "circle" ? community?.id || undefined : undefined,
-        communityName: audience === "circle" ? community?.name || undefined : undefined,
+        communityId: community?.id || undefined,
+        communityName: community?.name || undefined,
         mediaUrls: mediaUrls.length > 0 ? mediaUrls : undefined,
         brainId: attachedBrainId || undefined,
         editPolicy,
@@ -551,20 +641,28 @@ export function PostCreator({
         return;
       }
 
+      const selectedCommunity = communities.find((c) => c.id === selectedCommunityId);
+      const resolvedTags = mergeTags(committedTags, extractHashtagsFromText(trimmedContent));
+      const resolvedMentions = resolveMentionsForContent(
+        trimmedContent,
+        taggedPeople,
+        mentionPeopleCandidates,
+      );
       const newPost: Post = {
         id: crypto.randomUUID(),
         userId: currentUserId,
         authorName: currentDisplayName,
         topicId: "general",
+        tags: resolvedTags.length > 0 ? resolvedTags : undefined,
+        mentions: resolvedMentions.length > 0 ? resolvedMentions : undefined,
         content: trimmedContent,
         audience,
         postType: "answer",
         answeredPostId: selectedQuestion?.id,
         answeredQuestionTitle: selectedQuestion?.title,
         answeredQuestionAuthor: selectedQuestion?.authorName,
-        communityId: audience === "circle" ? selectedQuestion?.communityId || undefined : undefined,
-        communityName:
-          audience === "circle" ? selectedQuestion?.communityName || undefined : undefined,
+        communityId: selectedQuestion?.communityId || selectedCommunity?.id || undefined,
+        communityName: selectedQuestion?.communityName || selectedCommunity?.name || undefined,
         mediaUrls: mediaUrls.length > 0 ? mediaUrls : undefined,
         brainId: attachedBrainId || undefined,
         editPolicy,
@@ -591,13 +689,29 @@ export function PostCreator({
         return;
       }
       const community = communities.find((item) => item.id === selectedCommunityId);
+      const noteCorpus = [
+        trimmedContent,
+        ...validAttachments
+          .filter((a) => a.type === "text")
+          .map((a) => `${a.data}\n${a.caption ?? ""}`),
+      ]
+        .filter(Boolean)
+        .join("\n");
+      const resolvedTags = mergeTags(committedTags, extractHashtagsFromText(noteCorpus));
+      const resolvedMentions = resolveMentionsForContent(
+        noteCorpus,
+        taggedPeople,
+        mentionPeopleCandidates,
+      );
       const newPost: Post = {
         id: crypto.randomUUID(),
         userId: currentUserId,
         authorName: currentDisplayName,
         topicId: "general",
-        communityId: audience === "circle" ? community?.id || undefined : undefined,
-        communityName: audience === "circle" ? community?.name || undefined : undefined,
+        tags: resolvedTags.length > 0 ? resolvedTags : undefined,
+        mentions: resolvedMentions.length > 0 ? resolvedMentions : undefined,
+        communityId: community?.id || undefined,
+        communityName: community?.name || undefined,
         content: trimmedContent || "Note",
         audience,
         postType: "note",
@@ -625,7 +739,14 @@ export function PostCreator({
       return;
     }
 
-    if (postTags.length > 10 || postTags.some((tag) => !tag.trim() || tag.trim().length > 40)) {
+    const postCorpus = [postTitle.trim(), trimmedContent].filter(Boolean).join("\n");
+    const resolvedTags = mergeTags(committedTags, extractHashtagsFromText(postCorpus));
+    const resolvedMentions = resolveMentionsForContent(
+      postCorpus,
+      taggedPeople,
+      mentionPeopleCandidates,
+    );
+    if (resolvedTags.length > 10 || resolvedTags.some((tag) => !tag.trim() || tag.trim().length > 40)) {
       toast({
         title: "Check your tags",
         description: "Use up to 10 tags, each no more than 40 characters.",
@@ -640,13 +761,14 @@ export function PostCreator({
       authorName: currentDisplayName,
       topicId: "general",
       title: postTitle.trim() || undefined,
-      tags: postTags.length > 0 ? postTags : undefined,
+      tags: resolvedTags.length > 0 ? resolvedTags : undefined,
+      mentions: resolvedMentions.length > 0 ? resolvedMentions : undefined,
       content: trimmedContent || (event ? `Join us for ${event.title}.` : ""),
       audience,
       postType: "post",
       ...(event ? { event } : {}),
-      communityId: audience === "circle" ? community?.id || undefined : undefined,
-      communityName: audience === "circle" ? community?.name || undefined : undefined,
+      communityId: community?.id || undefined,
+      communityName: community?.name || undefined,
       mediaUrls: mediaUrls.length > 0 ? mediaUrls : undefined,
       brainId: attachedBrainId || undefined,
       editPolicy,
@@ -980,11 +1102,13 @@ export function PostCreator({
                       {content.length}/300
                     </span>
                   </Label>
-                  <Textarea
+                  <MentionTagTextarea
                     id="question-title-input"
                     value={content}
-                    onChange={(e) => setContent(e.target.value.slice(0, 300))}
-                    placeholder="Start your question with 'What', 'How', 'Why', etc."
+                    onChangeValue={(next) => setContent(next.slice(0, 300))}
+                    onMentionSelected={addTaggedPerson}
+                    onHashtagSelected={(tag) => setPostTags((prev) => mergeTags(prev, [tag]))}
+                    placeholder="Start your question with 'What', 'How', 'Why', etc. Use @person or #tag"
                     className="min-h-[90px] text-base font-medium resize-none rounded-xl border-border/60 bg-background focus-visible:ring-1 focus-visible:ring-amber-500/50 p-3 leading-relaxed"
                     autoFocus
                   />
@@ -998,10 +1122,12 @@ export function PostCreator({
                   >
                     Additional Context or Details (Optional)
                   </Label>
-                  <Textarea
+                  <MentionTagTextarea
                     id="question-details-input"
                     value={questionDetails}
-                    onChange={(e) => setQuestionDetails(e.target.value)}
+                    onChangeValue={setQuestionDetails}
+                    onMentionSelected={addTaggedPerson}
+                    onHashtagSelected={(tag) => setPostTags((prev) => mergeTags(prev, [tag]))}
                     placeholder="Provide any background info, code snippets, constraints, or what solutions you have already tried..."
                     className="min-h-[100px] text-sm resize-none rounded-xl border-border/50 bg-muted/15 focus-visible:ring-1 focus-visible:ring-amber-500/50 p-3"
                   />
@@ -1370,11 +1496,13 @@ export function PostCreator({
                         <span className="text-xs font-semibold text-foreground">Your Answer</span>
                       </div>
 
-                      <Textarea
+                      <MentionTagTextarea
                         id="answer-content-input"
                         value={content}
-                        onChange={(e) => setContent(e.target.value)}
-                        placeholder="Write a helpful, detailed answer... Share step-by-step reasoning, insights, code, or mental models."
+                        onChangeValue={setContent}
+                        onMentionSelected={addTaggedPerson}
+                        onHashtagSelected={(tag) => setPostTags((prev) => mergeTags(prev, [tag]))}
+                        placeholder="Write a helpful, detailed answer... Share step-by-step reasoning, insights, @mentions, or #tags."
                         className="min-h-[160px] text-sm sm:text-base resize-none rounded-xl border-border/60 bg-background focus-visible:ring-1 focus-visible:ring-sky-500/50 p-3.5 leading-relaxed"
                         autoFocus
                       />
@@ -1660,15 +1788,17 @@ export function PostCreator({
                           />
                         )}
                         {att.type === "text" && (
-                          <Textarea
+                          <MentionTagTextarea
                             value={att.data}
-                            onChange={(e) =>
+                            onChangeValue={(next) =>
                               setNoteAttachments((prev) =>
                                 prev.map((a, idx) =>
-                                  idx === i ? { ...a, data: e.target.value } : a,
+                                  idx === i ? { ...a, data: next } : a,
                                 ),
                               )
                             }
+                            onMentionSelected={addTaggedPerson}
+                            onHashtagSelected={(tag) => setPostTags((prev) => mergeTags(prev, [tag]))}
                             placeholder="Type your text note…"
                             className="border-0 rounded-none min-h-[120px] resize-none focus-visible:ring-0"
                           />
@@ -1755,69 +1885,22 @@ export function PostCreator({
                   <div className="h-px bg-border/40 w-full" />
                 </div>
 
-                {/* 3. Tags/Flair Input */}
-                <div className="flex flex-wrap gap-2 items-center px-1">
-                  {postTags.map((tag) => (
-                    <Badge
-                      key={tag}
-                      variant="secondary"
-                      className="bg-muted text-foreground text-xs rounded-full px-3 py-1 flex items-center gap-1"
-                    >
-                      {tag}
-                      <X
-                        className="w-3 h-3 cursor-pointer hover:text-destructive"
-                        onClick={() => setPostTags(postTags.filter((t) => t !== tag))}
-                      />
-                    </Badge>
-                  ))}
-                  <div className="flex items-center bg-muted/20 rounded-full px-3 py-1 border border-border/50 focus-within:border-primary/50 transition-colors">
-                    <Search className="w-3.5 h-3.5 text-muted-foreground mr-1.5" />
-                    <input
-                      type="text"
-                      maxLength={40}
-                      placeholder="Add tag (optional)..."
-                      className="bg-transparent text-xs outline-none w-48 text-foreground"
-                      value={tagInput}
-                      onChange={(e) => setTagInput(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" && tagInput.trim()) {
-                          e.preventDefault();
-                          if (!postTags.includes(tagInput.trim())) {
-                            if (postTags.length >= 10) {
-                              toast({
-                                title: "Tag limit reached",
-                                description: "Use up to 10 tags per post.",
-                                variant: "destructive",
-                              });
-                              return;
-                            }
-                            setPostTags([...postTags, tagInput.trim()]);
-                          }
-                          setTagInput("");
-                        }
-                      }}
-                    />
-                  </div>
-                </div>
-
-                {/* 4. Content Textarea & Markdown Toolbar */}
-                <div className="rounded-xl border border-border/60 bg-card overflow-hidden focus-within:ring-1 focus-within:ring-primary/50 transition-all">
-                  <Textarea
+                {/* 3. Content Textarea & Autocomplete Hint */}
+                <div className="rounded-xl border border-border/60 bg-card focus-within:ring-1 focus-within:ring-primary/50 transition-all">
+                  <MentionTagTextarea
                     id="post-content-input"
                     value={content}
-                    onChange={(e) => setContent(e.target.value)}
-                    placeholder="What are you thinking about, learning, working on, or trying to solve?"
+                    onChangeValue={setContent}
+                    onMentionSelected={addTaggedPerson}
+                    onHashtagSelected={(tag) => setPostTags((prev) => mergeTags(prev, [tag]))}
+                    placeholder="What are you thinking about, learning, working on, or trying to solve? Type @ to tag someone or # for topics."
                     className="min-h-[140px] text-sm resize-none border-none focus-visible:ring-0 px-4 py-3 leading-relaxed shadow-none bg-transparent"
                     autoFocus
                   />
 
-                  {/* Rich Text / Markdown Toolbar — FRAGMENT 7: removed 7 dead
-                      buttons (Link, Spoiler, Quote, Inline Code, Code Block,
-                      Table, Markdown Mode) that had no onClick handlers. The
-                      toolbar area is kept as a visual separator. */}
-                  <div className="flex items-center gap-1 p-2 bg-muted/30 border-t border-border/40 overflow-x-auto scrollbar-none">
-                    <span className="text-[10px] text-muted-foreground/60 font-medium px-1">
-                      Plain text — supports line breaks and URLs
+                  <div className="flex items-center gap-1 p-2 bg-muted/30 border-t border-border/40 overflow-x-auto scrollbar-none rounded-b-xl">
+                    <span className="text-[10px] text-muted-foreground/80 font-medium px-1">
+                      Supports line breaks, URLs, @person mentions, and #hashtags
                     </span>
                   </div>
                 </div>
@@ -1990,11 +2073,194 @@ export function PostCreator({
                 )}
               </div>
             )}
+
+            {/* Shared Facebook-style Tag People & Hashtags bar across all formats */}
+            <div className="rounded-xl border border-border/50 bg-muted/15 p-3 space-y-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant={isTagPeopleOpen ? "secondary" : "outline"}
+                  size="sm"
+                  className="h-7 rounded-full text-xs gap-1.5"
+                  onClick={() => setIsTagPeopleOpen((open) => !open)}
+                >
+                  <UserPlus className="h-3.5 w-3.5 text-primary" />
+                  Tag people
+                </Button>
+
+                {taggedPeople.map((person) => (
+                  <Badge
+                    key={person.username}
+                    variant="secondary"
+                    className="bg-primary/10 text-primary text-xs rounded-full px-2.5 py-0.5 flex items-center gap-1"
+                  >
+                    <span>{person.displayName !== person.username ? `${person.displayName} (@${person.username})` : `@${person.username}`}</span>
+                    <button
+                      type="button"
+                      aria-label={`Remove @${person.username}`}
+                      onClick={() => removeTaggedPerson(person.username)}
+                      className="rounded-full hover:text-destructive focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </Badge>
+                ))}
+              </div>
+
+              {isTagPeopleOpen && (
+                <div className="rounded-lg border border-border/60 bg-background p-2.5 space-y-2">
+                  <div className="flex gap-2">
+                    <Input
+                      aria-label="Search people to tag"
+                      placeholder="Search by name or @username (3+ chars for directory)..."
+                      value={tagPeopleQuery}
+                      onChange={(e) => setTagPeopleQuery(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          const first = mentionPeopleCandidates[0];
+                          if (first) {
+                            addTaggedPerson(first);
+                            setTagPeopleQuery("");
+                          } else {
+                            const manual = cleanUsernameHandle(tagPeopleQuery);
+                            if (manual.length >= 2) {
+                              addTaggedPerson({ username: manual, displayName: manual });
+                              setTagPeopleQuery("");
+                            }
+                          }
+                        }
+                      }}
+                      className="h-8 text-xs"
+                    />
+                    {cleanUsernameHandle(tagPeopleQuery).length >= 2 && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-8 text-xs shrink-0"
+                        onClick={() => {
+                          const manual = cleanUsernameHandle(tagPeopleQuery);
+                          addTaggedPerson({ username: manual, displayName: manual });
+                          setTagPeopleQuery("");
+                        }}
+                      >
+                        Add @{cleanUsernameHandle(tagPeopleQuery)}
+                      </Button>
+                    )}
+                  </div>
+
+                  {isSearchingTagPeople && (
+                    <p className="text-[11px] text-muted-foreground">Searching discoverable people…</p>
+                  )}
+
+                  {mentionPeopleCandidates.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {mentionPeopleCandidates.map((person) => (
+                        <Button
+                          key={person.username}
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            addTaggedPerson(person);
+                            setTagPeopleQuery("");
+                          }}
+                          className="h-7 rounded-full border border-border/60 px-2.5 text-xs"
+                        >
+                          {person.displayName} <span className="ml-1 text-muted-foreground">@{person.username}</span>
+                        </Button>
+                      ))}
+                    </div>
+                  ) : (
+                    !isSearchingTagPeople && (
+                      <p className="text-[11px] text-muted-foreground">
+                        {tagPeopleQuery.trim().length < 3
+                          ? "Type at least 3 characters to search discoverable users, or enter a @handle to add manually."
+                          : "No matching discoverable users found. You can still tag @handle manually."}
+                      </p>
+                    )
+                  )}
+                </div>
+              )}
+
+              {/* Tags / Hashtags across all 4 formats */}
+              <div className="flex flex-wrap gap-1.5 items-center">
+                {postTags.map((tag) => (
+                  <Badge
+                    key={tag}
+                    variant="secondary"
+                    className="bg-muted text-foreground text-xs rounded-full px-2.5 py-0.5 flex items-center gap-1"
+                  >
+                    #{tag}
+                    <button
+                      type="button"
+                      aria-label={`Remove tag ${tag}`}
+                      onClick={() => setPostTags(postTags.filter((t) => t !== tag))}
+                      className="rounded-full hover:text-destructive focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </Badge>
+                ))}
+                <div className="flex items-center gap-1.5 bg-background rounded-full px-2.5 py-0.5 border border-border/50 focus-within:border-primary/50">
+                  <Hash className="w-3.5 h-3.5 text-muted-foreground" aria-hidden="true" />
+                  <input
+                    type="text"
+                    aria-label="Add tag"
+                    maxLength={40}
+                    placeholder="Add tag (Enter or comma)..."
+                    className="bg-transparent text-xs outline-none w-44 text-foreground py-1"
+                    value={tagInput}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val.includes(",")) {
+                        addTagsFromInput(val);
+                      } else {
+                        setTagInput(val);
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && tagInput.trim()) {
+                        e.preventDefault();
+                        addTagsFromInput(tagInput);
+                      }
+                    }}
+                  />
+                  {tagInput.trim() && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => addTagsFromInput(tagInput)}
+                      className="h-6 rounded-full px-2 text-[11px] font-semibold text-primary"
+                    >
+                      Add
+                    </Button>
+                  )}
+                </div>
+                {suggestedHashtags.slice(0, 4).filter((t) => !postTags.some((e) => e.toLowerCase() === t.toLowerCase())).map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => setPostTags((prev) => mergeTags(prev, [tag]))}
+                    className="rounded-full border border-dashed border-border/70 px-2 py-0.5 text-[11px] text-muted-foreground hover:text-foreground hover:border-primary/50 transition-colors"
+                  >
+                    +#{tag}
+                  </button>
+                ))}
+              </div>
+
+              {taggedPeople.length > 0 && (
+                <p className="text-[11px] text-muted-foreground" role="status">
+                  Tagged people link to their profiles; cross-account mention alerts are paused until notifications are verified.
+                </p>
+              )}
+            </div>
           </div>
 
           <p className="px-4 pb-2 text-xs text-muted-foreground" role="status">
-            Automatic editor draft saving is paused. Keep this editor open until you save. Some
-            fields and Room or image posts are held on this device for review, not published.
+            Text drafts save automatically on this device. New posts start private. Public and Circle posts wait for moderation. New posts remain pending moderation until approved.
           </p>
 
           {/* Hidden File Input — single shared picker for all post types.

@@ -1,11 +1,11 @@
 /** @vitest-environment happy-dom */
-import { act } from "react";
+import { act, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
   listener: null as null | ((event: string, session: unknown) => void),
-  tourProps: null as null | { onFinish: () => void; onTrySample: () => Promise<void> },
+  signInProps: null as null | { onBackToFeed?: () => void; onContinueAsGuest: () => Promise<void> },
   initialize: vi.fn(),
   subscribe: vi.fn(),
   getSession: vi.fn(),
@@ -33,26 +33,46 @@ vi.mock("@/lib/supabase-auth", () => ({
 vi.mock("@/lib/api-client", () => ({ api: { get: vi.fn(), request: vi.fn() } }));
 vi.mock("@/lib/db", () => ({ idb: { getStrict: m.getStrict, putStrict: m.putStrict } }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: m.toast }) }));
-vi.mock("@/components/onboarding/OnboardingTour", () => ({
-  OnboardingTour: (props: { onFinish: () => void; onTrySample: () => Promise<void> }) => {
-    m.tourProps = props;
-    return <div>first-run tour</div>;
+vi.mock("./SignInScreen", () => ({
+  SignInScreen: (props: { onBackToFeed?: () => void; onContinueAsGuest: () => Promise<void> }) => {
+    m.signInProps = props;
+    return <div>sign-in destination</div>;
   },
 }));
-vi.mock("./SignInScreen", () => ({ SignInScreen: () => <div>sign-in destination</div> }));
-vi.mock("./SignupWizard", () => ({ SignupWizard: () => <div>signup destination</div> }));
+vi.mock("./SignupWizard", () => ({
+  SignupWizard: ({ onCancel }: { onCancel: () => void }) => (
+    <div>
+      <span>signup destination</span>
+      <button type="button" onClick={onCancel}>cancel signup</button>
+    </div>
+  ),
+}));
 
-import { AuthProvider } from "./AuthContext";
+import { AuthProvider, useAuth } from "./AuthContext";
 
 let root: ReturnType<typeof createRoot> | null = null;
 let element: HTMLDivElement | null = null;
+let authControls: ReturnType<typeof useAuth> | null = null;
+
+function Probe() {
+  const value = useAuth();
+  useEffect(() => {
+    authControls = value;
+  }, [value]);
+  return (
+    <div>
+      authenticated child:{value.user?.uid ?? "none"}:{String(value.isGuest)}
+    </div>
+  );
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   window.history.replaceState({}, "", "/");
   m.listener = null;
-  m.tourProps = null;
+  m.signInProps = null;
+  authControls = null;
   m.initialize.mockResolvedValue(null);
   m.subscribe.mockImplementation((callback: (event: string, session: unknown) => void) => {
     m.listener = callback;
@@ -75,35 +95,49 @@ afterEach(async () => {
   window.history.replaceState({}, "", "/");
 });
 
-async function mountTour() {
+async function mountApp() {
   element = document.createElement("div");
   document.body.append(element);
   root = createRoot(element);
-  await act(async () => root!.render(<AuthProvider><div>authenticated child</div></AuthProvider>));
+  await act(async () => root!.render(<AuthProvider><Probe /></AuthProvider>));
   await act(async () => { m.listener?.("SIGNED_OUT", null); });
-  await vi.waitFor(() => expect(m.tourProps).not.toBeNull());
 }
 
-describe("first-run onboarding destinations", () => {
-  it("finishes to sign-in without silently creating a guest", async () => {
-    await mountTour();
-    await act(async () => { m.tourProps!.onFinish(); });
-    await vi.waitFor(() => expect(element!.textContent).toContain("sign-in destination"));
+describe("direct-to-feed entry and in-app sign-in", () => {
+  it("lands first-time visitors directly in the app as a local guest", async () => {
+    await mountApp();
+    await vi.waitFor(() => expect(element!.textContent).toContain("authenticated child:guest-"));
+    expect(element!.textContent).toContain(":true");
+    expect(element!.textContent).not.toContain("sign-in destination");
     expect(localStorage.getItem("brain-drain-onboarded")).toBe("1");
-    expect(localStorage.getItem("brain-builder-guest")).toBeNull();
-    expect(m.putStrict).not.toHaveBeenCalled();
+    const guestId = localStorage.getItem("brain-builder-guest");
+    expect(guestId?.startsWith("guest-")).toBe(true);
+    expect(m.putStrict).toHaveBeenCalledWith("profile", expect.objectContaining({
+      id: guestId,
+      localOwnerId: guestId,
+    }));
   });
 
-  it("creates a guest and opens the sample workspace for Try a sample", async () => {
-    await mountTour();
-    await act(async () => { await m.tourProps!.onTrySample(); });
-    await vi.waitFor(() => expect(element!.textContent).toContain("authenticated child"));
-    expect(localStorage.getItem("brain-builder-guest")?.startsWith("guest-")).toBe(true);
-    expect(window.location.pathname).toBe("/library");
-    expect(window.location.search).toBe("?sample=1");
-    expect(m.putStrict).toHaveBeenCalledWith("profile", expect.objectContaining({
-      id: expect.stringMatching(/^guest-/),
-      localOwnerId: expect.stringMatching(/^guest-/),
-    }));
+  it("opens sign-in or sign-up on demand without dropping the guest session, and logOut returns to sign-in", async () => {
+    await mountApp();
+    await vi.waitFor(() => expect(authControls?.user?.uid).toMatch(/^guest-/));
+    const guestId = authControls!.user!.uid;
+
+    await act(async () => { authControls!.openSignIn(); });
+    await vi.waitFor(() => expect(element!.textContent).toContain("sign-in destination"));
+    expect(m.signInProps?.onBackToFeed).toBeDefined();
+
+    await act(async () => { m.signInProps!.onBackToFeed!(); });
+    await vi.waitFor(() => expect(element!.textContent).toContain(`authenticated child:${guestId}:true`));
+
+    await act(async () => { authControls!.openSignUp(); });
+    await vi.waitFor(() => expect(element!.textContent).toContain("signup destination"));
+    const cancelBtn = element!.querySelector("button");
+    await act(async () => { cancelBtn?.click(); });
+    await vi.waitFor(() => expect(element!.textContent).toContain(`authenticated child:${guestId}:true`));
+
+    await act(async () => { await authControls!.logOut(); });
+    await vi.waitFor(() => expect(element!.textContent).toContain("sign-in destination"));
+    expect(localStorage.getItem("brain-builder-guest")).toBeNull();
   });
 });
