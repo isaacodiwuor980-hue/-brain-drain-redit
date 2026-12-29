@@ -16,10 +16,18 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 const SIGNALS_MIGRATION = "supabase/migrations/20261218130000_mutual_match_signals_v1.sql";
 const MIGRATION = "supabase/migrations/20261218140000_mutual_match_handshakes_v1.sql";
 const CONSENT_MIGRATION = "supabase/migrations/20261218150000_mutual_match_explicit_opt_in_v1.sql";
+const CANDIDATES_V2_MIGRATION = "supabase/migrations/20261228111211_mutual_match_candidates_v2.sql";
+const TRUST_LIMITS_MIGRATION = "supabase/migrations/20261228111229_handshake_trust_limits_v1.sql";
 const CALLER = "00000000-0000-4000-8000-000000000001";
 const NEIGHBOR = "00000000-0000-4000-8000-000000000002";
 const BLOCKER = "00000000-0000-4000-8000-000000000003";
 const STRANGER = "00000000-0000-4000-8000-000000000004";
+const LIMIT_USER = "00000000-0000-4000-8000-000000000005";
+const LIMIT_PARTNER_A = "00000000-0000-4000-8000-000000000006";
+const LIMIT_PARTNER_B = "00000000-0000-4000-8000-000000000007";
+const LIMIT_PARTNER_C = "00000000-0000-4000-8000-000000000008";
+const NEW_USER = "00000000-0000-4000-8000-000000000009";
+const NEW_PARTNER = "00000000-0000-4000-8000-00000000000a";
 
 let db: PGlite;
 let sql: string;
@@ -61,12 +69,21 @@ beforeAll(async () => {
       ('00000000-0000-4000-8000-000000000001', 'caller'),
       ('00000000-0000-4000-8000-000000000002', 'neighbor'),
       ('00000000-0000-4000-8000-000000000003', 'blocker'),
-      ('00000000-0000-4000-8000-000000000004', 'stranger');
+      ('00000000-0000-4000-8000-000000000004', 'stranger'),
+      ('00000000-0000-4000-8000-000000000005', 'limit-user'),
+      ('00000000-0000-4000-8000-000000000006', 'limit-partner-a'),
+      ('00000000-0000-4000-8000-000000000007', 'limit-partner-b'),
+      ('00000000-0000-4000-8000-000000000008', 'limit-partner-c'),
+      ('00000000-0000-4000-8000-000000000009', 'new-user'),
+      ('00000000-0000-4000-8000-00000000000a', 'new-partner');
+    UPDATE public.profiles SET created_at = now() - interval '31 days';
   `);
   await db.exec(await readFile(SIGNALS_MIGRATION, "utf8"));
   const handshakeSql = await readFile(MIGRATION, "utf8");
   const consentSql = await readFile(CONSENT_MIGRATION, "utf8");
-  sql = `${handshakeSql}\n${consentSql}`;
+  const candidatesV2Sql = await readFile(CANDIDATES_V2_MIGRATION, "utf8");
+  const trustLimitsSql = await readFile(TRUST_LIMITS_MIGRATION, "utf8");
+  sql = `${handshakeSql}\n${consentSql}\n${candidatesV2Sql}\n${trustLimitsSql}`;
   await db.exec(sql);
   await db.exec("UPDATE public.profiles SET mutual_match_opt_in = true");
 }, 30000);
