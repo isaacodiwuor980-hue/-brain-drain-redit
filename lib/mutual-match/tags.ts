@@ -19,7 +19,9 @@ const ALIASES: Record<string, readonly string[]> = {
 };
 const CANONICAL = new Map(Object.entries(ALIASES).flatMap(([key, list]) => list.map((a) => [a, key] as const)));
 
-export function canonicalTag(raw: string): string {
+export function canonicalTag(input: string): string {
+  // "web-design" and "web_design" are the same words.
+  const raw = input.replace(/-+/g, "_");
   const prefix = PREFIXES.find((p) => raw.startsWith(p) && raw.length > p.length);
   const tag = prefix ? raw.slice(prefix.length) : raw;
   const direct = CANONICAL.get(tag);
@@ -42,5 +44,6 @@ export function tagVariants(tags: readonly string[]): string[] {
       for (const filler of FILLER) out.add(`${base}_${filler}`);
     }
   }
+  for (const tag of [...out]) if (tag.includes("_")) out.add(tag.replace(/_/g, "-"));
   return [...out].sort();
 }

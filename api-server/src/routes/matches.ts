@@ -253,6 +253,7 @@ router.get(
           myH3Res8: myH3,
           theirH3Res8: row.h3_res8 ?? null,
           h3GridDistance,
+          sameRegion: Boolean(caller?.h3_res6 && caller.h3_res6 === row.h3_res6),
           myTrust,
           theirTrust: asTrust(row.trust_score),
         };
@@ -457,8 +458,8 @@ router.post(
 );
 
 /**
- * POST /matches/activity — bump one chronotype bucket for the caller's
- * local hour (client-supplied but strictly bounded 0..23; the bucket only
+ * POST /matches/activity — bump one chronotype bucket for the current
+ * UTC hour (client-supplied but strictly bounded 0..23; the bucket only
  * affects the caller's own signal).
  */
 router.post(

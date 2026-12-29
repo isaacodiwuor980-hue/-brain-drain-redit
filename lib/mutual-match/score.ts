@@ -29,7 +29,8 @@
  * extraversion allows complementary balance (quiet builder ↔ outgoing seller).
  * The style half blends in inverse-Euclidean communication-vector similarity.
  *
- * Chronotype is cosine similarity over the two 24-bucket hourly histograms.
+ * Chronotype is cosine similarity over the two 24-bucket hourly histograms,
+ * bucketed by UTC hour so it measures when two people are actually around.
  *
  * Proximity scores H3 res-8 cells: same cell = 1.0, adjacent ring decays
  * with grid distance; no cells on either side = 0 (see header).
@@ -64,7 +65,7 @@ export interface MatchInputs {
   /** 4-float stylometric vectors, or null when no text signal exists. */
   myCommVector: number[] | null;
   theirCommVector: number[] | null;
-  /** 24 hourly buckets (client-local hour). */
+  /** 24 hourly buckets (UTC hour). */
   myHourlyActivity: number[] | null;
   theirHourlyActivity: number[] | null;
   /** H3 res-8 cells, or null when geolocation was never granted. */
@@ -72,6 +73,8 @@ export interface MatchInputs {
   theirH3Res8: string | null;
   /** Grid distance in cells between the two res-8 cells, null if unknown. */
   h3GridDistance: number | null;
+  /** Both users share a res-6 (city-district sized) cell. */
+  sameRegion?: boolean;
   /** [0,1] trust accumulator; defaults applied by the caller. */
   myTrust: number;
   theirTrust: number;
@@ -104,6 +107,7 @@ export const MATCH_WEIGHTS = {
 } as const;
 
 const NEUTRAL = 0.5;
+const SAME_REGION_PROXIMITY = 0.25;
 const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
 
 // ---------------------------------------------------------------------------
@@ -299,10 +303,15 @@ export function computeMatchScore(inputs: MatchInputs): MatchScoreResult {
     inputs.theirNeeds,
   );
 
-  const proximity =
-    inputs.myH3Res8 && inputs.theirH3Res8 && inputs.h3GridDistance !== null
-      ? proximityScore(inputs.h3GridDistance)
-      : 0;
+  // Sharing the wider res-6 cell is worth a floor: a few kilometres apart is
+  // still the same part of town, which res-8 decay alone scores near zero.
+  const located = Boolean(inputs.myH3Res8 && inputs.theirH3Res8);
+  const proximity = !located
+    ? 0
+    : Math.max(
+        proximityScore(inputs.h3GridDistance),
+        inputs.sameRegion ? SAME_REGION_PROXIMITY : 0,
+      );
 
   const personalityAndStyle = oceanAndStyle(
     inputs.myOcean,
@@ -362,8 +371,8 @@ export function explainMatch(
         : `Tag overlap: ${tags}`,
     );
   }
-  if (breakdown.proximity > 0) {
-    reasons.push(`Nearby at H3 resolution 8 (proximity ${Math.round(breakdown.proximity * 100)}%)`);
+  if (breakdown.proximity >= 0.2) {
+    reasons.push(breakdown.proximity >= 0.5 ? "Very close to you" : "In your area");
   }
   if (breakdown.oceanAndStyle > 0.7) {
     reasons.push(`Compatible personality & communication style (${Math.round(breakdown.oceanAndStyle * 100)}%)`);

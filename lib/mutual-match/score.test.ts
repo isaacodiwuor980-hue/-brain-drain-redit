@@ -13,6 +13,7 @@ import {
   type MatchInputs,
   type OceanTraits,
 } from "./score";
+import { canonicalTag, tagVariants } from "./tags";
 
 /**
  * Pins the master mutual-match formula: spec weights, bidirectional utility
@@ -336,7 +337,7 @@ describe("explainMatch", () => {
       theirCommVector: [0.5, 0.5, 0.5, 0.5],
     });
     const reasons = explainMatch(result, "Sarah");
-    expect(reasons.some((line) => line.includes("proximity"))).toBe(true);
+    expect(reasons.some((line) => /close to you|your area/.test(line))).toBe(true);
     expect(reasons.some((line) => line.includes("personality"))).toBe(true);
   });
 
@@ -345,5 +346,25 @@ describe("explainMatch", () => {
     const reasons = explainMatch(result, "Member");
     expect(reasons).toHaveLength(1);
     expect(reasons[0]).toMatch(/^Ranked \d+% by profile signals$/);
+  });
+});
+
+describe("matching accuracy", () => {
+  it("treats hyphenated and underscored tags as one topic", () => {
+    expect(canonicalTag("web-design")).toBe(canonicalTag("web_design"));
+    expect(tagVariants(["web_design"])).toContain("web-design");
+  });
+
+  it("gives the same district a proximity floor and never shows map jargon", () => {
+    const base = {
+      myOffers: [], myNeeds: [], theirOffers: [], theirNeeds: [],
+      myOcean: null, theirOcean: null, myCommVector: null, theirCommVector: null,
+      myHourlyActivity: null, theirHourlyActivity: null,
+      myH3Res8: "a", theirH3Res8: "b", h3GridDistance: 12, myTrust: 0.5, theirTrust: 0.5,
+    };
+    expect(computeMatchScore({ ...base, sameRegion: false }).breakdown.proximity).toBeLessThan(0.1);
+    const near = computeMatchScore({ ...base, sameRegion: true });
+    expect(near.breakdown.proximity).toBe(0.25);
+    expect(explainMatch(near, "A").join(" ")).toBe("In your area");
   });
 });
