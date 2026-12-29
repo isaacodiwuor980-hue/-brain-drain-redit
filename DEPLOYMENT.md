@@ -7,7 +7,7 @@
 - [ ] `.env` populated with production values (see `.env.example`)
 - [ ] `NODE_ENV=production` set
 - [ ] `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` set (or confirmed local-only)
-- [ ] Supabase Auth configured for Email and Google as required
+- [ ] Supabase Auth: Email enabled with confirmation; Google provider disabled (the app no longer offers it)
 - [ ] `CORS_ORIGIN` set to the production domain
 - [ ] Live schema/history reconciled; forward migration plan reviewed and individually approved (do not blindly apply `0001`)
 - [ ] Supabase Auth Site URL, exact redirect allow-list and email templates verified
