@@ -1,9 +1,39 @@
 # MindSpool Production Readiness — Survey and Execution Plan
 
-**Updated:** 22 December 2026  
-**Working branch:** `arena/10f21561-brain-drain-redit`  
+**Updated:** 29 December 2026  
+**Working branch:** `arena/6d15e837-brain-drain-redit` (integration candidate PR #159); documentation correction branch: `audit/production-readiness-20261229` (PR #165)  
 **Production target:** `main`  
 **Deployment target:** Cloudflare Workers + Static Assets. Production deployment remains deferred until release gates pass; Netlify is not the target.
+
+## Current release-gate snapshot — 29 December 2026
+
+This dated snapshot supersedes older repository, CI, Supabase, and hosting status statements in the historical workstream notes below. Historical entries are retained for traceability and must not be treated as current live state.
+
+### Exact source and CI
+
+- Integration candidate: PR #159, branch `arena/6d15e837-brain-drain-redit`, current head `89af5c5f56238929317e6805b80abf190b0c1704`; PR remains open and unmerged.
+- CI run `52484518650` passed all 8 jobs for the earlier head `8646879708403e8eec8097f2ffd801860b25651d`. It does not certify the newer current head.
+- Exact-head PR CI run `52486189744` for `89af5c5f56238929317e6805b80abf190b0c1704` was still in progress at the latest check. Do not merge until every required job completes successfully.
+- Documentation PR #165 remains a draft, based on the PR #159 integration branch. Keep it dependent on #159; do not retarget it to `main` while its branch contains the integration history.
+- GitHub rulesets query returned an empty list. The current integration could not read classic branch protection (HTTP 403); owner verification/configuration is still required.
+
+### Connected Supabase posture (latest repository-recorded snapshot; not re-queried live in this pass)
+
+- Primary: 80 migration-ledger records; 84/84 public tables RLS-enabled; zero direct browser table grants; Auth breached-password protection disabled; custom SMTP not configured; development branch `ab279bd1` is recorded as `MIGRATIONS_FAILED`.
+- Primary has a critical feature-gate mismatch: `mutual_match_v1 = true` in the database while repository release gate and Cloudflare variable are `false`. Do not enable or expose the feature; owner must reconcile the database flag safely and verify it remains dark.
+- Staging is recorded as inactive/paused, with live signed-JWT two-account acceptance still outstanding.
+- No production database setting, migration, ACL, feature flag, or data was changed by this documentation pass.
+
+### Remaining production blockers and owners
+
+1. **Supabase owner:** enable breached-password protection and verified custom SMTP; apply and verify proposal `0033` least-privilege default ACLs under the correct owner role; investigate/recover the failed development branch without resetting or discarding data.
+2. **Backup/recovery owner:** create and restore a Primary-derived encrypted backup that includes PostgreSQL, Auth and Storage; verify schema, row/object counts, and login behaviour in an isolated target.
+3. **Staging acceptance owner:** wake staging through the approved process; provision two controlled accounts; run signed-JWT tests against the actual staging API for ownership and cross-account denial across posts, comments, reactions, follows, messaging, Circles, Brains and Storage; redact evidence and clean up test data.
+4. **Cloudflare owner:** verify Worker + Static Assets, bindings, secrets, DNS, TLS, custom domain, environment separation, logs/alerts, health/auth/API smoke tests, rate-limit/burst/capacity measurements and rollback. Do not paste secrets into chat.
+5. **GitHub owner:** configure a `main` ruleset requiring successful exact-head CI and review, prohibit force pushes, verify Actions secrets/variables by presence only, and ensure the final candidate has all required checks green.
+6. **Accessibility/release owner:** complete keyboard, screen-reader, contrast, responsive and physical-device checks; record backup timestamp, exact release SHA, rollback target and explicit owner sign-off.
+
+Keep all shared features dark-gated. No production deployment or merge to `main` is authorized by this checklist alone.
 
 ## 1. Operating rules
 
