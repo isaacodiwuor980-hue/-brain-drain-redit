@@ -115,6 +115,7 @@ const candidateRows = [
     hourly_activity: Array.from({ length: 24 }, (_, h) => (h === 9 ? 5 : 0)),
     trust_score: 0.7,
     mutual_match_opt_in: true,
+    is_discoverable: true,
   },
   {
     // One-way overlap only, no cells.
@@ -130,6 +131,7 @@ const candidateRows = [
     hourly_activity: null,
     trust_score: 0.5,
     mutual_match_opt_in: true,
+    is_discoverable: true,
   },
   {
     // No overlap, no cells → low but valid.
@@ -145,6 +147,7 @@ const candidateRows = [
     hourly_activity: null,
     trust_score: 0.5,
     mutual_match_opt_in: true,
+    is_discoverable: true,
   },
 ];
 
