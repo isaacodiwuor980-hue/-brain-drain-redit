@@ -53,6 +53,7 @@ const MIGRATIONS = [
   "supabase/migrations/20261228111229_handshake_trust_limits_v1.sql",
   "supabase/proposals/20261229100000_handshake_trust_limits_concurrency_v1.sql",
   "supabase/proposals/20261229110000_mutual_match_privacy_independence_v1.sql",
+  "supabase/proposals/20261229120000_mutual_match_atomic_signal_writes_v1.sql",
 ];
 
 async function asService<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -300,6 +301,53 @@ async function testAccountAgeAndConcurrentRollingTrustLimit(): Promise<void> {
   }
 }
 
+async function testAtomicSignalConsentRace(): Promise<void> {
+  await asService(async (client) => {
+    await client.query(
+      `UPDATE public.profiles
+          SET mutual_match_opt_in = true,
+              comm_vector = NULL,
+              hourly_activity = array_fill(0, ARRAY[24]),
+              h3_res8 = NULL,
+              h3_res6 = NULL
+        WHERE id = $1`,
+      [NEW_USER],
+    );
+  });
+
+  await Promise.all([
+    asService(async (client) => client.query(
+      "SELECT public.record_mutual_match_comm_vector_v1($1::uuid, $2::real[], 0.2)",
+      [NEW_USER, [0.1, 0.2, 0.3, 0.4]],
+    )),
+    asService(async (client) => client.query(
+      "SELECT public.set_mutual_match_h3_cells_v1($1::uuid, $2::text, $3::text)",
+      [NEW_USER, "887a6e42ddfffff", "867f0000fffffff"],
+    )),
+    asService(async (client) => client.query(
+      "SELECT public.set_mutual_match_opt_in_v1($1::uuid, false)",
+      [NEW_USER],
+    )),
+  ]);
+
+  const result = await pool.query<{
+    mutual_match_opt_in: boolean;
+    comm_vector: number[] | null;
+    hourly_activity: number[];
+    h3_res8: string | null;
+    h3_res6: string | null;
+  }>(
+    `SELECT mutual_match_opt_in, comm_vector, hourly_activity, h3_res8, h3_res6
+       FROM public.profiles WHERE id = $1`,
+    [NEW_USER],
+  );
+  assert.equal(result.rows[0].mutual_match_opt_in, false);
+  assert.equal(result.rows[0].comm_vector, null, "opt-out must win any in-flight EMA write");
+  assert.deepEqual(result.rows[0].hourly_activity, Array(24).fill(0));
+  assert.equal(result.rows[0].h3_res8, null, "opt-out must win any in-flight location write");
+  assert.equal(result.rows[0].h3_res6, null);
+}
+
 async function testLeastPrivilegeAndDefaultOff(): Promise<void> {
   const privileges = await pool.query<{
     anonExecute: boolean;
@@ -361,6 +409,7 @@ async function main(): Promise<void> {
     await testConcurrentConfirmIsExactlyOnce();
     await testCandidateV2AndDiscoverability();
     await testAccountAgeAndConcurrentRollingTrustLimit();
+    await testAtomicSignalConsentRace();
     await testLeastPrivilegeAndDefaultOff();
     process.stdout.write(
       "PASS: PostgreSQL 17 mutual-match handshake lifecycle, concurrent exactly-once trust, blocks, cap, ACLs and default-off gate.\n",

@@ -20,6 +20,7 @@ const CANDIDATES_V2_MIGRATION = "supabase/migrations/20261228111211_mutual_match
 const TRUST_LIMITS_MIGRATION = "supabase/migrations/20261228111229_handshake_trust_limits_v1.sql";
 const TRUST_CONCURRENCY_PROPOSAL = "supabase/proposals/20261229100000_handshake_trust_limits_concurrency_v1.sql";
 const PRIVACY_INDEPENDENCE_PROPOSAL = "supabase/proposals/20261229110000_mutual_match_privacy_independence_v1.sql";
+const ATOMIC_SIGNAL_PROPOSAL = "supabase/proposals/20261229120000_mutual_match_atomic_signal_writes_v1.sql";
 const CALLER = "00000000-0000-4000-8000-000000000001";
 const NEIGHBOR = "00000000-0000-4000-8000-000000000002";
 const BLOCKER = "00000000-0000-4000-8000-000000000003";
@@ -93,7 +94,8 @@ beforeAll(async () => {
   const trustLimitsSql = await readFile(TRUST_LIMITS_MIGRATION, "utf8");
   const trustConcurrencySql = await readFile(TRUST_CONCURRENCY_PROPOSAL, "utf8");
   const privacyIndependenceSql = await readFile(PRIVACY_INDEPENDENCE_PROPOSAL, "utf8");
-  sql = `${handshakeSql}\n${consentSql}\n${candidatesV2Sql}\n${trustLimitsSql}\n${trustConcurrencySql}\n${privacyIndependenceSql}`;
+  const atomicSignalSql = await readFile(ATOMIC_SIGNAL_PROPOSAL, "utf8");
+  sql = `${handshakeSql}\n${consentSql}\n${candidatesV2Sql}\n${trustLimitsSql}\n${trustConcurrencySql}\n${privacyIndependenceSql}\n${atomicSignalSql}`;
   await db.exec(sql);
   await db.exec("UPDATE public.profiles SET mutual_match_opt_in = true");
 }, 30000);
@@ -512,6 +514,64 @@ describe("mutual-match handshakes migration", () => {
       "SELECT count(*)::text AS count FROM public.mutual_handshakes WHERE status = 'confirmed'",
     );
     expect(confirmed.rows[0].count).toBe("1");
+  });
+
+  it("writes H3 and communication signals only through atomic service-only consent checks", async () => {
+    const h3 = await db.query<{ outcome: string }>(
+      "SELECT public.set_mutual_match_h3_cells_v1($1::uuid, $2::text, $3::text) AS outcome",
+      [CALLER, "887a6e42ddfffff", "867f0000fffffff"],
+    );
+    expect(h3.rows[0].outcome).toBe("updated");
+
+    const first = await db.query<{ written: boolean }>(
+      "SELECT public.record_mutual_match_comm_vector_v1($1::uuid, $2::real[], 0.2) AS written",
+      [CALLER, [0.1, 0.2, 0.3, 0.4]],
+    );
+    expect(first.rows[0].written).toBe(true);
+    const second = await db.query<{ written: boolean }>(
+      "SELECT public.record_mutual_match_comm_vector_v1($1::uuid, $2::real[], 0.2) AS written",
+      [CALLER, [0.5, 0.6, 0.7, 0.8]],
+    );
+    expect(second.rows[0].written).toBe(true);
+    const vector = await db.query<{ comm_vector: number[] }>(
+      "SELECT comm_vector FROM public.profiles WHERE id = $1",
+      [CALLER],
+    );
+    expect(vector.rows[0].comm_vector).toEqual([0.18, 0.28, 0.38, 0.48]);
+
+    await db.query("UPDATE public.profiles SET comm_vector = ARRAY[2,2,2,2]::real[] WHERE id = $1", [CALLER]);
+    await db.query(
+      "SELECT public.record_mutual_match_comm_vector_v1($1::uuid, $2::real[], 0.2)",
+      [CALLER, [0.4, 0.3, 0.2, 0.1]],
+    );
+    const repaired = await db.query<{ comm_vector: number[] }>(
+      "SELECT comm_vector FROM public.profiles WHERE id = $1",
+      [CALLER],
+    );
+    expect(repaired.rows[0].comm_vector).toEqual([0.4, 0.3, 0.2, 0.1]);
+
+    await db.query("UPDATE public.profiles SET mutual_match_opt_in = false WHERE id = $1", [CALLER]);
+    const denied = await db.query<{ written: boolean }>(
+      "SELECT public.record_mutual_match_comm_vector_v1($1::uuid, $2::real[], 0.2) AS written",
+      [CALLER, [0.9, 0.9, 0.9, 0.9]],
+    );
+    expect(denied.rows[0].written).toBe(false);
+    const locationDenied = await db.query<{ outcome: string }>(
+      "SELECT public.set_mutual_match_h3_cells_v1($1::uuid, $2::text, $3::text) AS outcome",
+      [CALLER, "887a6e42ddfffff", "867f0000fffffff"],
+    );
+    expect(locationDenied.rows[0].outcome).toBe("consent_required");
+
+    for (const role of ["anon", "authenticated", "public"]) {
+      const { rows } = await db.query<{ comm: boolean; h3: boolean }>(
+        `SELECT
+          has_function_privilege($1::text, 'public.record_mutual_match_comm_vector_v1(uuid, real[], double precision)', 'EXECUTE') AS comm,
+          has_function_privilege($1::text, 'public.set_mutual_match_h3_cells_v1(uuid, text, text)', 'EXECUTE') AS h3`,
+        [role],
+      );
+      expect(rows[0].comm).toBe(false);
+      expect(rows[0].h3).toBe(false);
+    }
   });
 
   it("keeps the consent migration idempotent after users have opted in or out", async () => {
