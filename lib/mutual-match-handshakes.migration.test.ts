@@ -18,6 +18,7 @@ const MIGRATION = "supabase/migrations/20261218140000_mutual_match_handshakes_v1
 const CONSENT_MIGRATION = "supabase/migrations/20261218150000_mutual_match_explicit_opt_in_v1.sql";
 const CANDIDATES_V2_MIGRATION = "supabase/migrations/20261228111211_mutual_match_candidates_v2.sql";
 const TRUST_LIMITS_MIGRATION = "supabase/migrations/20261228111229_handshake_trust_limits_v1.sql";
+const TRUST_CONCURRENCY_PROPOSAL = "supabase/proposals/20261229100000_handshake_trust_limits_concurrency_v1.sql";
 const CALLER = "00000000-0000-4000-8000-000000000001";
 const NEIGHBOR = "00000000-0000-4000-8000-000000000002";
 const BLOCKER = "00000000-0000-4000-8000-000000000003";
@@ -89,7 +90,8 @@ beforeAll(async () => {
   const consentSql = await readFile(CONSENT_MIGRATION, "utf8");
   const candidatesV2Sql = await readFile(CANDIDATES_V2_MIGRATION, "utf8");
   const trustLimitsSql = await readFile(TRUST_LIMITS_MIGRATION, "utf8");
-  sql = `${handshakeSql}\n${consentSql}\n${candidatesV2Sql}\n${trustLimitsSql}`;
+  const trustConcurrencySql = await readFile(TRUST_CONCURRENCY_PROPOSAL, "utf8");
+  sql = `${handshakeSql}\n${consentSql}\n${candidatesV2Sql}\n${trustLimitsSql}\n${trustConcurrencySql}`;
   await db.exec(sql);
   await db.exec("UPDATE public.profiles SET mutual_match_opt_in = true");
 }, 30000);
