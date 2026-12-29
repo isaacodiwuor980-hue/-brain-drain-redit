@@ -159,6 +159,7 @@ describe("Supabase-backed profile endpoints", () => {
     });
     expect(response.status).toBe(200);
     await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mock.rpc.mock.calls.some(([name]) => name === "record_mutual_match_comm_vector_v1")).toBe(false);
     expect(mock.update.mock.calls.some(([, , changes]: unknown[]) =>
       isStylometryWrite(changes))).toBe(false);
 
@@ -181,16 +182,18 @@ describe("Supabase-backed profile endpoints", () => {
     });
     expect(response.status).toBe(200);
     await vi.waitFor(() => {
-      expect(mock.update.mock.calls.some(([, , changes]: unknown[]) =>
-        isStylometryWrite(changes))).toBe(true);
+      expect(mock.rpc.mock.calls.some(([name]) => name === "record_mutual_match_comm_vector_v1")).toBe(true);
     });
-    const stylometryWrite = mock.update.mock.calls.find(([, , changes]: unknown[]) =>
-      isStylometryWrite(changes))!;
-    const vector = (stylometryWrite[2] as { comm_vector: number[] }).comm_vector;
+    const stylometryRpc = mock.rpc.mock.calls.find(([name]) => name === "record_mutual_match_comm_vector_v1")!;
+    expect(stylometryRpc[1]).toEqual(expect.objectContaining({ p_uid: uid, p_alpha: 0.2 }));
+    const vector = (stylometryRpc[1] as { p_sample: number[] }).p_sample;
     expect(vector).toHaveLength(4);
     expect(vector.every((value) => value >= 0 && value <= 1)).toBe(true);
+    expect(mock.update.mock.calls.some(([, , changes]: unknown[]) =>
+      isStylometryWrite(changes))).toBe(false);
 
     mock.update.mockClear();
+    mock.rpc.mockClear();
     mock.getOne.mockImplementation(async (table: string, query?: { select?: string }) => {
       if (table === "server_feature_flags") return { enabled: true };
       if (table === "profiles" && query?.select === "mutual_match_opt_in") {
@@ -205,6 +208,7 @@ describe("Supabase-backed profile endpoints", () => {
     });
     expect(response.status).toBe(200);
     await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mock.rpc.mock.calls.some(([name]) => name === "record_mutual_match_comm_vector_v1")).toBe(false);
     expect(mock.update.mock.calls.some(([, , changes]: unknown[]) =>
       isStylometryWrite(changes))).toBe(false);
   });

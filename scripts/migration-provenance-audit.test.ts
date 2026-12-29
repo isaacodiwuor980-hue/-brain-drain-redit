@@ -48,7 +48,7 @@ describe("offline migration provenance audit", () => {
       readFile(new URL("../docs/audit-artifacts/supabase-staging-migrations-2026-12-22.json", import.meta.url), "utf8").then(JSON.parse),
     ]);
     const report = await buildMigrationProvenanceReport(primary, staging);
-    expect(report.repository.fileCount).toBe(98);
+    expect(report.repository.fileCount).toBe(100);
     expect(report.primaryHistoryArchive.fileCount).toBe(12);
     expect(report.projects[0].counts).toMatchObject({
       exact_filename_match: 7,
@@ -71,29 +71,29 @@ describe("offline migration provenance audit", () => {
       totalLedgerEntries: 37,
       resolvedCount: 37,
       unresolvedCount: 0,
-      missingFromEnvironmentCount: 74,
+      missingFromEnvironmentCount: 76,
     });
     expect(report.projects[1].provenanceResolution).toMatchObject({
       totalLedgerEntries: 83,
       resolvedCount: 83,
       unresolvedCount: 0,
-      missingFromEnvironmentCount: 15,
+      missingFromEnvironmentCount: 17,
     });
   });
 
-  it("reconciles the post-upgrade 2026-12-26 primary and 2026-12-25 staging snapshots with zero unresolved records", async () => {
-    const [pkg, primary20261226, staging20261225] = await Promise.all([
+  it("reconciles the post-upgrade 2026-12-29 primary and 2026-12-25 staging snapshots with zero unresolved records", async () => {
+    const [pkg, primary20261229, staging20261225] = await Promise.all([
       readFile(new URL("../package.json", import.meta.url), "utf8").then(JSON.parse),
-      readFile(new URL("../docs/audit-artifacts/supabase-primary-migrations-2026-12-26.json", import.meta.url), "utf8").then(JSON.parse),
+      readFile(new URL("../docs/audit-artifacts/supabase-primary-migrations-2026-12-29.json", import.meta.url), "utf8").then(JSON.parse),
       readFile(new URL("../docs/audit-artifacts/supabase-staging-migrations-2026-12-25.json", import.meta.url), "utf8").then(JSON.parse),
     ]);
-    expect(pkg.scripts["audit:migration-provenance"]).toContain("docs/audit-artifacts/supabase-primary-migrations-2026-12-26.json");
+    expect(pkg.scripts["audit:migration-provenance"]).toContain("docs/audit-artifacts/supabase-primary-migrations-2026-12-29.json");
     expect(pkg.scripts["audit:migration-provenance"]).toContain("docs/audit-artifacts/supabase-staging-migrations-2026-12-25.json");
-    const report = await buildMigrationProvenanceReport(primary20261226, staging20261225);
+    const report = await buildMigrationProvenanceReport(primary20261229, staging20261225);
     expect(report.projects[0].duplicateLedgerVersions).toEqual([]);
     expect(report.projects[0].provenanceResolution).toMatchObject({
-      totalLedgerEntries: 78,
-      resolvedCount: 78,
+      totalLedgerEntries: 80,
+      resolvedCount: 80,
       unresolvedCount: 0,
       missingFromEnvironmentCount: 39,
     });
@@ -106,8 +106,11 @@ describe("offline migration provenance audit", () => {
       totalLedgerEntries: 102,
       resolvedCount: 102,
       unresolvedCount: 0,
-      missingFromEnvironmentCount: 0,
-      missingFromEnvironment: [],
+      missingFromEnvironmentCount: 2,
+      missingFromEnvironment: [
+        "20261228111211_mutual_match_candidates_v2.sql",
+        "20261228111229_handshake_trust_limits_v1.sql",
+      ],
     });
   });
 

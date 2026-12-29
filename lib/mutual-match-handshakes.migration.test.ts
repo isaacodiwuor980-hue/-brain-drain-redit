@@ -517,6 +517,7 @@ describe("mutual-match handshakes migration", () => {
   });
 
   it("writes H3 and communication signals only through atomic service-only consent checks", async () => {
+    await db.query("UPDATE public.profiles SET mutual_match_opt_in = true WHERE id = $1", [CALLER]);
     const h3 = await db.query<{ outcome: string }>(
       "SELECT public.set_mutual_match_h3_cells_v1($1::uuid, $2::text, $3::text) AS outcome",
       [CALLER, "887a6e42ddfffff", "867f0000fffffff"],

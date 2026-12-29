@@ -292,7 +292,7 @@ describe("shared post creation", () => {
     for (const audience of ["private", "circle"] as const) {
       state.rpc.mockClear();
       state.rpc.mockResolvedValue({
-        id: "post-1", user_id: state.mappedId, topic_id: "technology",
+        id: `post-${audience}`, user_id: state.mappedId, topic_id: "technology",
         content: "A long enough post with useful details and careful reasoning",
         tags: [], post_type: "post", event: null, comment_count: 0, repost_count: 0,
         visibility: audience, community_id: audience === "circle" ? "circle-1" : null,
