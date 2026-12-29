@@ -362,6 +362,9 @@ async function testLeastPrivilegeAndDefaultOff(): Promise<void> {
     anonSignalExecute: boolean;
     authenticatedSignalExecute: boolean;
     serviceSignalExecute: boolean;
+    anonLocationExecute: boolean;
+    authenticatedLocationExecute: boolean;
+    serviceLocationExecute: boolean;
     browserTable: boolean;
     serviceTable: boolean;
     browserTagColumn: boolean;
@@ -382,6 +385,9 @@ async function testLeastPrivilegeAndDefaultOff(): Promise<void> {
       has_function_privilege('anon', 'public.record_mutual_match_comm_vector_v1(uuid, real[], double precision)', 'EXECUTE') AS "anonSignalExecute",
       has_function_privilege('authenticated', 'public.record_mutual_match_comm_vector_v1(uuid, real[], double precision)', 'EXECUTE') AS "authenticatedSignalExecute",
       has_function_privilege('service_role', 'public.record_mutual_match_comm_vector_v1(uuid, real[], double precision)', 'EXECUTE') AS "serviceSignalExecute",
+      has_function_privilege('anon', 'public.set_mutual_match_h3_cells_v1(uuid, text, text)', 'EXECUTE') AS "anonLocationExecute",
+      has_function_privilege('authenticated', 'public.set_mutual_match_h3_cells_v1(uuid, text, text)', 'EXECUTE') AS "authenticatedLocationExecute",
+      has_function_privilege('service_role', 'public.set_mutual_match_h3_cells_v1(uuid, text, text)', 'EXECUTE') AS "serviceLocationExecute",
       has_table_privilege('authenticated', 'public.mutual_handshakes', 'SELECT') AS "browserTable",
       has_table_privilege('service_role', 'public.mutual_handshakes', 'UPDATE') AS "serviceTable",
       has_column_privilege('anon', 'public.profiles', 'offers_tags', 'SELECT') AS "browserTagColumn",
@@ -403,6 +409,9 @@ async function testLeastPrivilegeAndDefaultOff(): Promise<void> {
   assert.equal(row.anonSignalExecute, false, "anon must not execute signal RPC");
   assert.equal(row.authenticatedSignalExecute, false, "authenticated must not execute signal RPC");
   assert.equal(row.serviceSignalExecute, true, "service_role must execute signal RPC");
+  assert.equal(row.anonLocationExecute, false, "anon must not execute location RPC");
+  assert.equal(row.authenticatedLocationExecute, false, "authenticated must not execute location RPC");
+  assert.equal(row.serviceLocationExecute, true, "service_role must execute location RPC");
   assert.equal(row.browserTable, false, "browser roles must not read handshake rows");
   assert.equal(row.serviceTable, true, "service_role must manage handshake rows");
   assert.equal(row.browserTagColumn, false, "browser roles must not read tag columns directly");
