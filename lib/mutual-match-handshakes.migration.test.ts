@@ -19,6 +19,7 @@ const CONSENT_MIGRATION = "supabase/migrations/20261218150000_mutual_match_expli
 const CANDIDATES_V2_MIGRATION = "supabase/migrations/20261228111211_mutual_match_candidates_v2.sql";
 const TRUST_LIMITS_MIGRATION = "supabase/migrations/20261228111229_handshake_trust_limits_v1.sql";
 const TRUST_CONCURRENCY_PROPOSAL = "supabase/proposals/20261229100000_handshake_trust_limits_concurrency_v1.sql";
+const PRIVACY_INDEPENDENCE_PROPOSAL = "supabase/proposals/20261229110000_mutual_match_privacy_independence_v1.sql";
 const CALLER = "00000000-0000-4000-8000-000000000001";
 const NEIGHBOR = "00000000-0000-4000-8000-000000000002";
 const BLOCKER = "00000000-0000-4000-8000-000000000003";
@@ -91,7 +92,8 @@ beforeAll(async () => {
   const candidatesV2Sql = await readFile(CANDIDATES_V2_MIGRATION, "utf8");
   const trustLimitsSql = await readFile(TRUST_LIMITS_MIGRATION, "utf8");
   const trustConcurrencySql = await readFile(TRUST_CONCURRENCY_PROPOSAL, "utf8");
-  sql = `${handshakeSql}\n${consentSql}\n${candidatesV2Sql}\n${trustLimitsSql}\n${trustConcurrencySql}`;
+  const privacyIndependenceSql = await readFile(PRIVACY_INDEPENDENCE_PROPOSAL, "utf8");
+  sql = `${handshakeSql}\n${consentSql}\n${candidatesV2Sql}\n${trustLimitsSql}\n${trustConcurrencySql}\n${privacyIndependenceSql}`;
   await db.exec(sql);
   await db.exec("UPDATE public.profiles SET mutual_match_opt_in = true");
 }, 30000);
@@ -408,7 +410,7 @@ describe("mutual-match handshakes migration", () => {
        ) AS candidate`,
       [CALLER],
     );
-    expect(hidden.rows.map((row) => row.candidate)).not.toContain(NEIGHBOR);
+    expect(hidden.rows.map((row) => row.candidate)).toContain(NEIGHBOR);
     await db.query("UPDATE public.profiles SET is_discoverable = true WHERE id = $1", [NEIGHBOR]);
 
     for (const role of ["anon", "authenticated", "public"]) {
@@ -431,7 +433,7 @@ describe("mutual-match handshakes migration", () => {
   it("does not award trust until both accounts are at least 30 days old", async () => {
     await db.query(
       `UPDATE public.profiles
-          SET created_at = now() - interval '29 days', trust_score = 0.50
+          SET created_at = now() - interval '29 days', trust_score = 0.50, is_discoverable = false
         WHERE id IN ($1, $2)`,
       [NEW_USER, NEW_PARTNER],
     );

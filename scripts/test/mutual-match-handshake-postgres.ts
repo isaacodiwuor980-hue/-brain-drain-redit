@@ -52,6 +52,7 @@ const MIGRATIONS = [
   "supabase/migrations/20261228111211_mutual_match_candidates_v2.sql",
   "supabase/migrations/20261228111229_handshake_trust_limits_v1.sql",
   "supabase/proposals/20261229100000_handshake_trust_limits_concurrency_v1.sql",
+  "supabase/proposals/20261229110000_mutual_match_privacy_independence_v1.sql",
 ];
 
 async function asService<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -264,7 +265,7 @@ async function testCandidateV2AndDiscoverability(): Promise<void> {
        ) AS candidate`,
       [CALLER],
     );
-    assert.ok(!hidden.rows.some((row) => row.candidate === NEIGHBOR));
+    assert.ok(hidden.rows.some((row) => row.candidate === NEIGHBOR), "public people-search opt-out must not hide mutual-match candidates");
     await client.query("UPDATE public.profiles SET is_discoverable = true WHERE id = $1", [NEIGHBOR]);
   });
 }
@@ -272,7 +273,7 @@ async function testCandidateV2AndDiscoverability(): Promise<void> {
 async function testAccountAgeAndConcurrentRollingTrustLimit(): Promise<void> {
   await pool.query(
     `UPDATE public.profiles
-        SET created_at = now() - interval '29 days', trust_score = 0.50
+        SET created_at = now() - interval '29 days', trust_score = 0.50, is_discoverable = false
       WHERE id IN ($1, $2)`,
     [NEW_USER, NEW_PARTNER],
   );

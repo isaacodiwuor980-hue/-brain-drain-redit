@@ -347,6 +347,17 @@ describe("GET /matches/daily", () => {
     expect(state.get).not.toHaveBeenCalled(); // no rows fetch for an empty pool
   });
 
+  it("keeps mutual-match eligibility independent of public people-search discoverability", async () => {
+    candidateRows[0].is_discoverable = false;
+    const response = await get("/api/matches/daily");
+    expect(response.status).toBe(200);
+    const payload = await response.json();
+    expect(payload.matches.some((match: { userId: string }) => match.userId === candidateA)).toBe(true);
+    const profileRead = state.get.mock.calls.find(([table]) => table === "profiles");
+    expect(profileRead?.[1].filters).not.toHaveProperty("is_discoverable");
+    candidateRows[0].is_discoverable = true;
+  });
+
   it("fails closed with 503 when the candidate RPC fails", async () => {
     state.rpc.mockRejectedValue(new Error("boom"));
     expect((await get("/api/matches/daily")).status).toBe(503);
@@ -554,6 +565,23 @@ describe("POST /matches/handshake", () => {
     expect(await response.json()).toEqual({
       error: "Handshake unavailable for this account",
       code: "HANDSHAKE_BLOCKED",
+    });
+  });
+
+  it("allows opted-in mutual matches when public people-search discoverability is off", async () => {
+    state.getOne.mockImplementation(async (table: string, options: { filters?: Record<string, string> }) => {
+      if (table === "profiles" && options.filters?.id === `eq.${me}`) return callerRow;
+      if (table === "profiles" && options.filters?.id === `eq.${candidateA}`) {
+        return { id: candidateA, mutual_match_opt_in: true, is_discoverable: false };
+      }
+      return null;
+    });
+    state.rpc.mockResolvedValue("initiated");
+    const response = await post("/api/matches/handshake", { userId: candidateA });
+    expect(response.status).toBe(200);
+    expect(state.rpc).toHaveBeenCalledWith("mutual_handshake_v1", {
+      p_caller: me,
+      p_other: candidateA,
     });
   });
 
