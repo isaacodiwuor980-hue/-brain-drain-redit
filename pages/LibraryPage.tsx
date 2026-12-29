@@ -185,7 +185,7 @@ function TabEmpty({
  *  - Timeline: every brain in reverse chronological order.
  */
 function ModulesTab({ onView }: { onView: (brain: Brain) => void }) {
-  const { localBrains: brains } = useDatabase();
+  const { localBrains: brains = [] } = useDatabase();
   const modules = brains.filter((b) => b.brain_type && b.brain_type !== "decision");
   if (modules.length === 0) {
     return (
@@ -209,7 +209,7 @@ function ModulesTab({ onView }: { onView: (brain: Brain) => void }) {
 }
 
 function SharedTab({ onView }: { onView: (brain: Brain) => void }) {
-  const { localBrains: brains } = useDatabase();
+  const { localBrains: brains = [] } = useDatabase();
   const shared = brains.filter(
     (b) => (b.contributors?.length ?? 0) > 0 || (b.source_refs?.length ?? 0) > 0,
   );
@@ -233,7 +233,7 @@ function SharedTab({ onView }: { onView: (brain: Brain) => void }) {
 }
 
 function ImportedTab({ onView }: { onView: (brain: Brain) => void }) {
-  const { localBrains: brains } = useDatabase();
+  const { localBrains: brains = [] } = useDatabase();
   const imported = brains.filter(
     (b) =>
       /\s\(imported\)$/i.test(b.title || "") ||
@@ -259,7 +259,7 @@ function ImportedTab({ onView }: { onView: (brain: Brain) => void }) {
 }
 
 function TimelineTab({ onView }: { onView: (brain: Brain) => void }) {
-  const { localBrains: brains } = useDatabase();
+  const { localBrains: brains = [] } = useDatabase();
   const ordered = [...brains].sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
   if (ordered.length === 0) {
     return <TabEmpty icon={Clock} title="No activity yet" body="Create or import a brain and its history starts here." />;

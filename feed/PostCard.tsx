@@ -610,14 +610,26 @@ export function PostCard({
               {post.postType === "question" && (
                 <div className="space-y-2">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    {post.communityName && (
-                      <Badge
-                        variant="secondary"
-                        className="bg-amber-500/10 text-amber-600 dark:text-amber-400 border-none text-[11px] font-semibold h-5 px-2 rounded-full"
-                      >
-                        c/{post.communityName}
-                      </Badge>
-                    )}
+                    {post.communityName &&
+                      (post.communityId ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setLocation(`/circles/${encodeURIComponent(post.communityId!)}`);
+                          }}
+                          className="inline-flex items-center bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 text-[11px] font-semibold h-5 px-2 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          c/{post.communityName}
+                        </button>
+                      ) : (
+                        <Badge
+                          variant="secondary"
+                          className="bg-amber-500/10 text-amber-600 dark:text-amber-400 border-none text-[11px] font-semibold h-5 px-2 rounded-full"
+                        >
+                          c/{post.communityName}
+                        </Badge>
+                      ))}
                     <Badge
                       variant="outline"
                       className="bg-amber-500/5 text-amber-600 dark:text-amber-400 border-amber-500/30 text-[10px] font-bold h-4.5 px-1.5 rounded-full"
@@ -640,14 +652,26 @@ export function PostCard({
               {post.postType === "answer" && (
                 <div className="space-y-2.5">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    {post.communityName && (
-                      <Badge
-                        variant="secondary"
-                        className="bg-sky-500/10 text-sky-600 dark:text-sky-400 border-none text-[11px] font-semibold h-5 px-2 rounded-full"
-                      >
-                        c/{post.communityName}
-                      </Badge>
-                    )}
+                    {post.communityName &&
+                      (post.communityId ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setLocation(`/circles/${encodeURIComponent(post.communityId!)}`);
+                          }}
+                          className="inline-flex items-center bg-sky-500/10 hover:bg-sky-500/20 text-sky-600 dark:text-sky-400 text-[11px] font-semibold h-5 px-2 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          c/{post.communityName}
+                        </button>
+                      ) : (
+                        <Badge
+                          variant="secondary"
+                          className="bg-sky-500/10 text-sky-600 dark:text-sky-400 border-none text-[11px] font-semibold h-5 px-2 rounded-full"
+                        >
+                          c/{post.communityName}
+                        </Badge>
+                      ))}
                     <Badge
                       variant="outline"
                       className="bg-sky-500/5 text-sky-600 dark:text-sky-400 border-sky-500/30 text-[10px] font-bold h-4.5 px-1.5 rounded-full"
@@ -678,7 +702,7 @@ export function PostCard({
                 <div className="space-y-2">
                   {post.title && (
                     <h3 className="font-bold text-[18px] leading-tight text-foreground tracking-tight">
-                      {post.title}
+                      <TaggedText text={post.title} mentions={post.mentions} />
                     </h3>
                   )}
                   <p className="whitespace-pre-wrap text-[15px] leading-[1.48] text-foreground/95 break-words font-normal tracking-normal">
@@ -831,11 +855,13 @@ export function PostCard({
                 </button>
               )}
 
-              {(post.communityName ||
+              {((post.communityName && post.postType !== "question" && post.postType !== "answer") ||
                 (post.tags && post.tags.length > 0) ||
                 (post.postType && post.postType === "post")) && (
                 <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                   {post.communityName &&
+                    post.postType !== "question" &&
+                    post.postType !== "answer" &&
                     (post.communityId ? (
                       <button
                         type="button"

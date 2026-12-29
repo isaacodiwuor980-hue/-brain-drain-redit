@@ -150,6 +150,30 @@ describe("PostCard deletion & Facebook-style tagging", () => {
     expect(m.setLocation).toHaveBeenCalledWith("/circles/c1");
   });
 
+  it("renders clickable Circle badges on question posts and tagged tokens in post titles", async () => {
+    await renderCard({
+      id: "question-1",
+      userId: "user-alice",
+      authorName: "Alice",
+      topicId: "general",
+      communityId: "c-systems",
+      communityName: "Systems Thinking",
+      content: "How do @bob and #feedback-loops interact?",
+      mentions: [{ id: "u-bob", username: "bob", displayName: "Bob" }],
+      postType: "question",
+      reactions: {},
+      commentCount: 0,
+      createdAt: Date.now(),
+    });
+
+    const circleButtons = Array.from(container.querySelectorAll("button")).filter(
+      (b) => b.textContent?.trim() === "c/Systems Thinking",
+    );
+    expect(circleButtons).toHaveLength(1);
+    await act(async () => circleButtons[0].click());
+    expect(m.setLocation).toHaveBeenCalledWith("/circles/c-systems");
+  });
+
   it("allows the owner to delete a local post via confirmation dialog and hides Delete for other accounts", async () => {
     await renderCard({
       id: "owned-post-1",

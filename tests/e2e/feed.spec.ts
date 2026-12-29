@@ -45,6 +45,19 @@ test.describe("Home feed", () => {
     expect(consoleErrors, `no console errors in ${browserName}`).toEqual([]);
   });
 
+  test("lands directly on the Home Feed in local guest mode without a blocking login gate", async ({ page }) => {
+    await page.goto(BASE, { waitUntil: "domcontentloaded" });
+    await continueAsGuestWhenNeeded(page);
+
+    await expect(page.getByRole("tab", { name: "For You" })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText("You’re exploring as a Guest on this device.", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Sign in", exact: true }).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Create account", exact: true }).first()).toBeVisible();
+
+    await page.getByRole("button", { name: "Dismiss sign-in prompt" }).click();
+    await expect(page.getByText("You’re exploring as a Guest on this device.", { exact: true })).toHaveCount(0);
+  });
+
   test("fits a 360px mobile viewport and keeps the feed usable", async ({ browser, browserName }) => {
     for (const deviceName of ["Pixel 7", "iPhone 14"]) {
       const context = await browser.newContext({
@@ -93,7 +106,7 @@ test.describe("Create experience", () => {
     await expect(page.getByRole("button", { name: "Create Board" })).toBeDisabled();
   });
 
-  test("shows a device-only post to its owner and hides it after an account switch", async ({ page }) => {
+  test("shows a device-only post to its owner, hides it after an account switch, and supports owner deletion", async ({ page }) => {
     const content = "Owner-scoped local post regression " + "A7C9";
     await page.addInitScript(() => {
       // Seed only once: addInitScript also runs on reload, and this test
@@ -113,26 +126,51 @@ test.describe("Create experience", () => {
     await page.getByRole("button", { name: /Create Pin/ }).click();
     const composer = page.getByPlaceholder("What are you thinking about, learning, working on, or trying to solve?");
     await expect(composer).toBeVisible();
-    await composer.fill(content);
-    // Publishing requires an explicit audience confirmation.
-    page.once("dialog", async (dialog) => {
-      expect(dialog.type()).toBe("confirm");
-      await dialog.accept();
-    });
+    await composer.fill(`${content} #systems`);
+
+    // Moderation expectation is stated inline — submitting locally does not
+    // interrupt with a blocking confirm dialog and closes cleanly on save.
+    await expect(
+      page.getByRole("dialog").getByText("New posts start private", { exact: false }),
+    ).toBeVisible();
+    let unexpectedConfirm = false;
+    const onDialog = async (dialog: import("@playwright/test").Dialog) => {
+      unexpectedConfirm = true;
+      await dialog.dismiss();
+    };
+    page.on("dialog", onDialog);
     await page.getByRole("button", { name: "Post", exact: true }).last().click();
 
-    // Expected guest-session saves close the composer immediately and show
-    // an honest device-only toast; they do not leave a submitted draft open.
-    await expect(page.getByText("Saved on this device only", { exact: true })).toBeVisible();
+    await expect(page.getByText("Saved on this device only", { exact: true }).first()).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(page.getByText(content, { exact: true })).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText("Device only", { exact: true })).toBeVisible();
+    page.off("dialog", onDialog);
+    expect(unexpectedConfirm).toBe(false);
+
+    await expect(page.getByText(content, { exact: false }).first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("Device only", { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "#systems", exact: true }).first()).toBeVisible();
 
     await page.evaluate(() => localStorage.setItem("brain-builder-guest", "guest-e2e-local-post-b"));
     await page.reload({ waitUntil: "domcontentloaded" });
     await continueAsGuestWhenNeeded(page);
 
-    await expect(page.getByText(content, { exact: true })).toHaveCount(0);
+    await expect(page.getByText(content, { exact: false })).toHaveCount(0);
     await expect(page.getByText("Device only", { exact: true })).toHaveCount(0);
+
+    // Switch back to owner A and delete the local post directly from PostCard.
+    await page.evaluate(() => localStorage.setItem("brain-builder-guest", "guest-e2e-local-post-a"));
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await continueAsGuestWhenNeeded(page);
+    await expect(page.getByText(content, { exact: false }).first()).toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole("button", { name: "Post options" }).first().click();
+    await page.getByRole("menuitem", { name: "Delete post" }).click();
+    await expect(page.getByRole("heading", { name: "Delete this post?" })).toBeVisible();
+    await page.getByRole("dialog").getByRole("button", { name: "Delete post" }).click();
+
+    await expect(page.getByText(content, { exact: false })).toHaveCount(0);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await continueAsGuestWhenNeeded(page);
+    await expect(page.getByText(content, { exact: false })).toHaveCount(0);
   });
 });
