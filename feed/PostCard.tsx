@@ -60,6 +60,7 @@ import { useMessages } from "@/hooks/use-messages";
 import { useOnlineStatus } from "@/hooks/use-online-status";
 import { POST_TIERS } from "@/lib/post-tiers";
 import { useWeightedPostVote } from "@/hooks/use-weighted-post-vote";
+import { useRepost } from "@/hooks/use-repost";
 import { postVoteActionCopy } from "@/lib/post-vote-action-copy";
 import { hidePostLocally, reportPostLocally } from "@/lib/local-post-prefs";
 import { sendPostReport } from "@/lib/api/post-reports";
@@ -116,6 +117,7 @@ export function PostCard({
   const { toast } = useToast();
   const offline = useOnlineStatus() === "offline";
   const weightedVote = useWeightedPostVote(post.id);
+  const repost = useRepost(post, offline);
   const votesEnabled =
     weightedVote.isAvailable && !weightedVote.isFetching && !offline && post.localOnly !== true;
 
@@ -972,23 +974,19 @@ export function PostCard({
               <Button
                 variant="ghost"
                 size="sm"
-                aria-label="Reposting temporarily unavailable"
-                aria-disabled="true"
+                aria-label={repost.reposted ? "Undo repost" : "Repost"}
+                aria-pressed={repost.reposted}
+                aria-disabled={!repost.available || undefined}
+                disabled={repost.busy}
                 onClick={() => {
                   triggerHaptic("selection");
-                  toast({
-                    title: "Reposting isn't open yet",
-                    description: "It needs shared posts to be switched on. You can still use the share button.",
-                  });
+                  void repost.toggle();
                 }}
-                title="Reposting remains disabled until a dedicated server-side repost transaction is released."
-                className="gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation text-muted-foreground hover:text-emerald-500 hover:bg-emerald-500/10"
+                className={`gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation ${repost.reposted ? "text-emerald-500 bg-emerald-500/10" : "text-muted-foreground hover:text-emerald-500 hover:bg-emerald-500/10"}`}
               >
                 <Repeat className="w-4 h-4" aria-hidden />
-                {(post.repostCount || post.reactions?.repost || 0) > 0 && (
-                  <span className="text-[13px] font-normal tabular-nums">
-                    {post.repostCount || post.reactions?.repost}
-                  </span>
+                {repost.count > 0 && (
+                  <span className="text-[13px] font-normal tabular-nums">{repost.count}</span>
                 )}
               </Button>
 

@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 import { CONTENT_RELEASE_GATES } from "./content-release-gates";
 
 describe("source-owned release interlocks", () => {
-  it("keeps every shared-content and privileged-operation approval closed", () => {
+  it("opens only what the owner switched on: posts, weighted votes and matching", () => {
     expect(Object.isFrozen(CONTENT_RELEASE_GATES)).toBe(true);
     expect(CONTENT_RELEASE_GATES).toEqual({
       postModerationOperations: false,
       tsrgCandidateSnapshots: false,
-      sharedPosts: false,
+      sharedPosts: true,
       savedPosts: false,
       userBlocks: false,
       accountLifecycle: false,
@@ -22,7 +22,7 @@ describe("source-owned release interlocks", () => {
       profileFieldVisibility: false,
       following: false,
       legacyTopicDiscovery: false,
-      weightedVotes: false,
+      weightedVotes: true,
       brainSnapshotCas: false,
       brainCollaboration: false,
       mentorship: false,

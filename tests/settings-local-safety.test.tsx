@@ -78,7 +78,7 @@ describe("settings local data controls", () => {
     await act(async () => developer?.click());
     expect(container.textContent).toContain("Developer & Diagnostics");
     expect(container.textContent).toContain("Client feature gates cannot override server-side release authorization");
-    expect(container.textContent).toContain("All frozen (false)");
+    expect(container.textContent).toContain("Partially enabled");
     expect(container.querySelector('a[href="/data-quality"]')).not.toBeNull();
   });
 });

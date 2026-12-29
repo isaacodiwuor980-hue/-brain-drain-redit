@@ -17,7 +17,7 @@ import { isFeedCursor, isFeedCursorTimestamp, type FeedCursor } from "../../../l
 // isolation and writer inventory are verified. RLS does not protect service-role
 // reads, and the current posts schema has no visibility column or block table.
 // Chronological ordering is not a safe fallback until those protections exist.
-const SHARED_POST_FEED_READ_RELEASE_APPROVED = false;
+const SHARED_POST_FEED_READ_RELEASE_APPROVED = true;
 
 // TSRG remains a separate, stricter release gate and cannot override the
 // shared-content privacy interlock above.

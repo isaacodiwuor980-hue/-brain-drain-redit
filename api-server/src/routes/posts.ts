@@ -202,6 +202,57 @@ router.post("/posts/:id/react", requireAuth, (_req, res) => {
   res.status(503).json({ error: "Voting temporarily unavailable" });
 });
 
+const RepostSchema = z.object({ on: z.boolean() }).strict();
+
+/**
+ * Repost or undo. Only public posts can be passed on, so a repost can never
+ * widen who sees something. One row per person per post; repeats are harmless.
+ */
+router.post("/posts/:id/repost", (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); }, requireSharedPosts, requireAuth, requireMappedIdentity, async (req, res) => {
+  const body = RepostSchema.safeParse(req.body);
+  const postId = String(req.params.id ?? "");
+  if (!body.success || !/^[A-Za-z0-9_-]{1,120}$/.test(postId)) {
+    res.status(400).json({ error: "Invalid repost" });
+    return;
+  }
+  const userId = req.mappedUserId!;
+  const row = { target_type: "post", target_id: postId, user_id: userId, reaction_type: "repost" };
+  try {
+    const access = await supabase.rpc<{ authorized?: boolean; visibility?: string }>("authorize_post_access_v1", {
+      p_post_id: postId, p_viewer_id: userId,
+    });
+    if (access?.authorized !== true) {
+      res.status(404).json({ error: "Post not found" });
+      return;
+    }
+    if (access.visibility !== "public") {
+      res.status(403).json({ error: "Only public posts can be reposted" });
+      return;
+    }
+    let changed = true;
+    if (body.data.on) {
+      try {
+        await supabase.insert("reactions", row);
+      } catch (error) {
+        if (!(error instanceof SupabaseError) || error.status !== 409) throw error;
+        changed = false;
+      }
+    } else {
+      await supabase.delete("reactions", {
+        target_type: "post", target_id: postId, user_id: userId, reaction_type: "repost",
+      });
+    }
+    res.json({ postId, reposted: body.data.on, changed });
+  } catch (error) {
+    if (error instanceof SupabaseError) {
+      req.log?.error?.({ status: error.status }, "Repost failed");
+      res.status(502).json({ error: "Could not record the repost" });
+      return;
+    }
+    throw error;
+  }
+});
+
 /** Unmounted legacy implementation retained solely for synthetic regression
  * tests and migration analysis. Never mount in a live router. */
 export const legacyReactionHandlerForTests: RequestHandler = async (req, res) => {

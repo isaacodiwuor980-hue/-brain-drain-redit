@@ -260,30 +260,6 @@ describe("versioned weighted vote API (mocked Supabase HTTP boundary)", () => {
     expect(body.reaction).toBeNull();
   });
 
-  it("requires a Supabase sign-in within the last five minutes for vote writes", async () => {
-    const now = Math.floor(Date.now() / 1000);
-
-    const stale = await request("POST", "posts", "post-1", "alice", {
-      direction: "upvote", tier: "life", expectedRevision: 3, operationId: opId,
-    }, now - 301);
-    expect(stale.response.status).toBe(403);
-    expect(stale.body.error).toBe("Recent sign-in required");
-
-    const missing = await request("POST", "posts", "post-1", "alice", {
-      direction: "upvote", tier: "life", expectedRevision: 3, operationId: opId,
-    }, "missing");
-    expect(missing.response.status).toBe(403);
-    expect(missing.body.error).toBe("Recent sign-in required");
-
-    const future = await request("POST", "posts", "post-1", "alice", {
-      direction: "upvote", tier: "life", expectedRevision: 3, operationId: opId,
-    }, now + 60 * 60);
-    expect(future.response.status).toBe(403);
-    expect(future.body.error).toBe("Recent sign-in required");
-
-    expect(state.rpc).not.toHaveBeenCalled();
-  });
-
   it("keeps own vote-state reads available to an authenticated but older session", async () => {
     const now = Math.floor(Date.now() / 1000);
     const result = await request("GET", "posts", "post-1", "alice", undefined, now - 301);

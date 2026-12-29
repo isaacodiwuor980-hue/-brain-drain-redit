@@ -9,7 +9,8 @@
 export const CONTENT_RELEASE_GATES = Object.freeze({
   postModerationOperations: false,
   tsrgCandidateSnapshots: false,
-  sharedPosts: false,
+  // Posts and voting switched on by the owner on 2026-12-29.
+  sharedPosts: true,
   savedPosts: false,
   userBlocks: false,
   accountLifecycle: false,
@@ -25,7 +26,7 @@ export const CONTENT_RELEASE_GATES = Object.freeze({
   profileFieldVisibility: false,
   following: false,
   legacyTopicDiscovery: false,
-  weightedVotes: false,
+  weightedVotes: true,
   brainSnapshotCas: false,
   brainCollaboration: false,
   mentorship: false,

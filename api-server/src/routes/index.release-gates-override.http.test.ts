@@ -162,23 +162,12 @@ beforeEach(() => {
 describe("central root router source-owned release gates under simulated env + DB overrides", () => {
   it("blocks every source-gated surface through the real root apiRouter even when env and DB flags are true", async () => {
     const gated404Requests: Array<{ path: string; init?: RequestInit; expectedCode?: string }> = [
-      { path: "/feed" },
-      { path: "/feed?mode=following" },
-      { path: "/feed?ranking=tsrg" },
       {
         path: "/feed/snapshots/candidates-v1",
         init: {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ limit: 20 }),
-        },
-      },
-      {
-        path: "/posts",
-        init: {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ id: "post-1", topicId: "general", content: "Hello", audience: "public" }),
         },
       },
       { path: "/saved-posts" },
@@ -220,14 +209,6 @@ describe("central root router source-owned release gates under simulated env + D
         },
       },
       {
-        path: "/posts/post-1/field-audience",
-        init: {
-          method: "PUT",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ fieldKey: "evidence", audience: "followers" }),
-        },
-      },
-      {
         path: "/communities/circle-1/notifications/preferences",
         init: {
           method: "PUT",
@@ -245,20 +226,6 @@ describe("central root router source-owned release gates under simulated env + D
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ requestId: "00000000-0000-4000-8000-000000000001" }),
-        },
-      },
-      { path: "/posts/post-1/vote-state-v2" },
-      {
-        path: "/posts/post-1/vote-state-v2",
-        init: {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            direction: "upvote",
-            tier: "life",
-            expectedRevision: 0,
-            operationId: "00000000-0000-4000-8000-000000000001",
-          }),
         },
       },
       {

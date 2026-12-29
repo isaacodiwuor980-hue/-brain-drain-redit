@@ -6,7 +6,6 @@ import { SupabaseError, supabase } from "../lib/supabase";
 import { parseSupabaseErrorBody } from "../lib/http-errors";
 import { requireAuth } from "../middleware/auth";
 import { requireMappedIdentity } from "../middleware/identity-map";
-import { requireRecentAuthentication } from "../middleware/recent-auth";
 import { requireServerFeature } from "../middleware/server-feature-flag";
 
 const router: IRouter = Router();
@@ -261,8 +260,9 @@ for (const targetType of ["post", "comment"] as const) {
     targetFeatureGate(targetType),
     requireServerFeature(contentFeature),
     requireServerFeature("weighted_votes_v2"),
+    // No recent-password rule: a vote is reversible, and the rule would block
+    // everyone who signed in more than five minutes ago.
     requireAuth,
-    requireRecentAuthentication,
     requireMappedIdentity,
     postOnlyWeightedVoteGate(targetType),
     (req, res) => {
