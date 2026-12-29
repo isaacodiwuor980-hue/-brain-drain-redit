@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### PR #164 Concurrency/Security Hardening Port & Profile Posts Parity — 2026-12-29
+
+- **First-Login Profile Race & Vote/Circle Settings Guards (`api-server/src/routes/me{.http.test,}.ts`, `hooks/{use-comments.ts,comment-vote-disabled.test.tsx}`, `community/{CircleRootAdmin.tsx,circle-admin.interaction.test.tsx}`):** Ported PR #164's plain-insert + duplicate-readback fix in `getOrCreateProfile` (preventing concurrent first-login overwrites), added inner `votingAvailable()` guards inside `useComments` `onMutate`/`mutationFn` boundaries, and added `isShared && !canManageSettings` capability checks and disabled button states across Circle settings saves.
+- **Profile `"Posts"` Tab Tagging & Accessible Delete Dialog (`pages/ProfilePage.tsx`, `pages/profile-posts-delete-and-tagging.test.tsx`):** Added `<TaggedText>` `@mention`/`#hashtag` links, `"with ..."` person chips, clickable `c/Circle` navigation, clickable `#tag` chips, and an accessible `"Delete this post?"` confirmation `<Dialog>` replacing `window.confirm`.
+- **Runbook & Progress Alignment (`PROGRESS.md`, `docs/OWNER_ACCEPTANCE_RUNBOOK_2026-12-22.md`):** Reconciled §4 with `100` active migrations, `80` Primary ledger records (`2026-12-29.json`), and live connected Primary/Staging/Vercel posture.
+
 ### Direct-to-Feed Guest Entry, Post/Story Deletion Sync, Tagging & Mentions, and Knowledge in Circles & Brains — 2026-12-28
 
 - **Direct-to-Feed Guest Entry (`auth/{AuthContext,SignInScreen}.tsx`, `layout/AppShell.tsx`, `pages/HomeFeed.tsx`, `onboarding/OnboardingFlow.tsx`):** Visitors now land directly on the interactive Home Feed in an isolated local guest session without a blocking login gate; `Sign In` / `Sign up` actions remain accessible in navigation, the dismissible guest status bar (`mindspool-guest-banner-dismissed`), and `SignInScreen` (`"Back to Home Feed"`), while `logOut()` continues to display `"Log in to MindSpool"`.

@@ -31,6 +31,8 @@ import { Label } from "@/components/ui/label";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
@@ -45,6 +47,8 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { EditProfileModal } from "@/profile/EditProfileModal";
 import { ProfileNote } from "@/profile/ProfileNote";
+import { TaggedText } from "@/feed/TaggedText";
+import { cleanUsernameHandle } from "@/lib/tagging";
 import { UserProfile } from "@/lib/types";
 import { audienceFor } from "@/lib/profile-patch";
 import { safeHref } from "@/lib/safe-href";
@@ -68,6 +72,8 @@ export function ProfilePage() {
   const [, setLocation] = useLocation();
 
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [deleteTargetPostId, setDeleteTargetPostId] = useState<string | null>(null);
+  const [isDeletingPost, setIsDeletingPost] = useState(false);
 
   // Task 13: refs for the hidden file inputs (avatar + cover upload).
   const avatarInputRef = useRef<HTMLInputElement>(null);
@@ -1051,24 +1057,68 @@ export function ProfilePage() {
                 <div key={post.id} className="rounded-[16px] border bg-card p-4 space-y-2">
                   <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
                     <span>{new Date(post.createdAt).toLocaleDateString()}</span>
-                    {post.communityName ? <span>c/{post.communityName}</span> : null}
+                    {post.communityName ? (
+                      post.communityId ? (
+                        <button
+                          type="button"
+                          onClick={() => setLocation(`/circles/${encodeURIComponent(post.communityId!)}`)}
+                          className="text-primary hover:underline font-medium"
+                        >
+                          c/{post.communityName}
+                        </button>
+                      ) : (
+                        <span>c/{post.communityName}</span>
+                      )
+                    ) : null}
                   </div>
-                  {post.title ? <h4 className="text-sm font-semibold">{post.title}</h4> : null}
-                  <p className="text-sm text-foreground/90 whitespace-pre-wrap">{post.content}</p>
+                  {post.title ? (
+                    <h4 className="text-sm font-semibold">
+                      <TaggedText text={post.title} mentions={post.mentions} />
+                    </h4>
+                  ) : null}
+                  <p className="text-sm text-foreground/90 whitespace-pre-wrap">
+                    <TaggedText text={post.content} mentions={post.mentions} />
+                  </p>
+                  {post.mentions && post.mentions.length > 0 ? (
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                      <span>with</span>
+                      {post.mentions.map((person) => {
+                        const clean = cleanUsernameHandle(person.username) || person.displayName;
+                        const href = person.id
+                          ? `/profile?userId=${encodeURIComponent(person.id)}`
+                          : `/search?q=${encodeURIComponent(`@${clean}`)}`;
+                        return (
+                          <button
+                            key={person.id || clean}
+                            type="button"
+                            onClick={() => setLocation(href)}
+                            className="text-primary hover:underline font-medium"
+                          >
+                            {person.displayName || `@${clean}`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                  {post.tags && post.tags.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {post.tags.map((tag) => (
+                        <button
+                          key={tag}
+                          type="button"
+                          onClick={() => setLocation(`/search?q=${encodeURIComponent(tag)}`)}
+                          className="inline-flex items-center rounded-full border border-border bg-muted/40 px-2 py-0.5 text-xs text-primary hover:underline"
+                        >
+                          #{tag}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
                   <Button
                     variant="ghost"
                     size="sm"
                     className="text-destructive hover:text-destructive"
-                    onClick={() => {
-                      if (!window.confirm("Delete this post from this device? This cannot be undone.")) return;
-                      void myPosts.remove(post.id).catch((error) => {
-                        toast({
-                          title: "Post not deleted",
-                          description: error instanceof Error ? error.message : "Could not delete this post.",
-                          variant: "destructive",
-                        });
-                      });
-                    }}
+                    onClick={() => setDeleteTargetPostId(post.id)}
                   >
                     Delete
                   </Button>
@@ -1076,6 +1126,62 @@ export function ProfilePage() {
               ))}
             </div>
           )}
+          <Dialog
+            open={deleteTargetPostId !== null}
+            onOpenChange={(open) => {
+              if (!open && !isDeletingPost) setDeleteTargetPostId(null);
+            }}
+          >
+            <DialogContent className="sm:max-w-[400px]">
+              <DialogHeader>
+                <DialogTitle>Delete this post?</DialogTitle>
+                <DialogDescription>
+                  This removes the post from this device. This action cannot be undone.
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter className="gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={isDeletingPost}
+                  onClick={() => setDeleteTargetPostId(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  disabled={isDeletingPost}
+                  onClick={() => {
+                    if (!deleteTargetPostId) return;
+                    const targetId = deleteTargetPostId;
+                    setIsDeletingPost(true);
+                    void myPosts
+                      .remove(targetId)
+                      .then(() => {
+                        setDeleteTargetPostId(null);
+                        toast({
+                          title: "Post deleted",
+                          description: "Removed from this device.",
+                        });
+                      })
+                      .catch((error) => {
+                        toast({
+                          title: "Post not deleted",
+                          description: error instanceof Error ? error.message : "Could not delete this post.",
+                          variant: "destructive",
+                        });
+                      })
+                      .finally(() => {
+                        setIsDeletingPost(false);
+                      });
+                  }}
+                >
+                  {isDeletingPost ? "Deleting…" : "Delete post"}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
           </TabsContent>
         )}
 

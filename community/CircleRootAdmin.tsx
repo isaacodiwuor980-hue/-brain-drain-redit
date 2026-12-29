@@ -493,6 +493,10 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
 
   const saveCircleDetails = () =>
     runBusyMutation("details", async () => {
+      if (isShared && !canManageSettings) {
+        showError("Couldn't update the Circle", new Error("Only the active steward, Owner or Co-Owner can change Circle settings."), "Please check your Circle role.");
+        return;
+      }
       try {
         await updateCircleDetails({
           communityId,
@@ -510,6 +514,10 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
 
   const saveCircleCharter = () =>
     runBusyMutation("charter", async () => {
+      if (isShared && !canManageSettings) {
+        showError("Couldn't save charter", new Error("Only the active steward, Owner or Co-Owner can change Circle settings."), "Please check your Circle role.");
+        return;
+      }
       try {
         await updateCharter({
           communityId,
@@ -527,6 +535,10 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
 
   const saveCirclePrivacy = () =>
     runBusyMutation("privacy", async () => {
+      if (isShared && !canManageSettings) {
+        showError("Couldn't change who can join", new Error("Only the active steward, Owner or Co-Owner can change Circle settings."), "Please check your Circle role.");
+        return;
+      }
       try {
         await updateCirclePrivacy({ communityId, privacy: privacyDraft });
         toast({
@@ -540,6 +552,10 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
 
   const saveCircleTags = () =>
     runBusyMutation("tags", async () => {
+      if (isShared && !canManageSettings) {
+        showError("Couldn't save tags", new Error("Only the active steward, Owner or Co-Owner can change Circle settings."), "Please check your Circle role.");
+        return;
+      }
       try {
         await updateCircleTags({ communityId, tags: tagDraft });
         setTagError(null);
@@ -789,7 +805,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                       </div>
                       <Button
                         size="sm"
-                        disabled={!community || isMutating}
+                        disabled={!community || (isShared && !canManageSettings) || isMutating}
                         aria-busy={busyAction === "details" || undefined}
                         onClick={() => void saveCircleDetails()}
                       >
@@ -872,7 +888,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                       </p>
                       <Button
                         size="sm"
-                        disabled={!community || privacyDraft === savedPrivacy || isMutating}
+                        disabled={!community || (isShared && !canManageSettings) || privacyDraft === savedPrivacy || isMutating}
                         aria-busy={busyAction === "privacy" || undefined}
                         onClick={() => void saveCirclePrivacy()}
                       >
@@ -1363,7 +1379,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                     <div className="flex items-center gap-2">
                       <Button
                         size="sm"
-                        disabled={isMutating}
+                        disabled={(isShared && !canManageSettings) || isMutating}
                         aria-busy={busyAction === "tags" || undefined}
                         onClick={() => void saveCircleTags()}
                       >

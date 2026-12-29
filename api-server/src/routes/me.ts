@@ -214,7 +214,11 @@ async function getOrCreateProfile(req: Request): Promise<ProfileRow> {
   };
 
   try {
-    await supabase.insert("profiles", initial, "resolution=merge-duplicates");
+    // A plain insert never updates an existing row. In particular, do not use
+    // PostgREST merge-duplicates here: a concurrent first-login request may
+    // already have saved personal details that this initialization must not
+    // overwrite. A duplicate is handled by reading back the authoritative row.
+    await supabase.insert("profiles", initial);
   } catch (error) {
     // A concurrent first-login request may have created the same primary key.
     // Only accept that race after reading back the row for this exact UUID.
