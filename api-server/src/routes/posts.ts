@@ -143,10 +143,9 @@ router.post("/posts", (_req, res, next) => { res.setHeader("Cache-Control", "no-
       return;
     }
 
-    // Stylometry EMA on fresh writes only — an idempotent replay already
-    // recorded the same text; re-blending would skew the vector. Gated off
-    // unless mutual match is fully released; never fails the post write.
-    if (saved.replayed !== true) {
+    // Only fresh public non-Circle posts contribute a communication sample.
+    // Private and Circle content is excluded before any derived signal write.
+    if (saved.replayed !== true && input.audience === "public" && input.circleId == null) {
       void recordStylometry(req.mappedUserId!, input.content);
     }
     res.status(saved.replayed === true ? 200 : 201).json({
