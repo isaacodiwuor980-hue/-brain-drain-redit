@@ -47,11 +47,11 @@ vi.mock("../lib/supabase", () => ({
 }));
 vi.mock("../middleware/auth", () => ({
   requireAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
-    if (!req.header("x-firebase-subject")) {
+    if (!req.header("x-test-supabase-subject")) {
       res.status(401).json({ error: "Authentication required" });
       return;
     }
-    req.auth = { uid: req.header("x-firebase-subject")! };
+    req.auth = { uid: req.header("x-test-supabase-subject")! };
     next();
   },
 }));
@@ -201,7 +201,7 @@ beforeEach(() => {
     return [];
   });
   state.rpc.mockImplementation(async (fn: string) => {
-    if (fn === "mutual_match_candidates_v1") return [candidateA, candidateB, candidateC];
+    if (fn === "mutual_match_candidates_v2") return [candidateA, candidateB, candidateC];
     if (fn === "bump_hourly_activity") return true;
     throw new Error(`Unexpected RPC ${fn}`);
   });
@@ -209,13 +209,13 @@ beforeEach(() => {
 });
 
 function get(path: string, headers: Record<string, string> = {}) {
-  return fetch(baseUrl + path, { headers: { "x-firebase-subject": me, ...headers } });
+  return fetch(baseUrl + path, { headers: { "x-test-supabase-subject": me, ...headers } });
 }
 
 function post(path: string, body: unknown, headers: Record<string, string> = {}) {
   return fetch(baseUrl + path, {
     method: "POST",
-    headers: { "content-type": "application/json", "x-firebase-subject": me, ...headers },
+    headers: { "content-type": "application/json", "x-test-supabase-subject": me, ...headers },
     body: JSON.stringify(body),
   });
 }
@@ -249,7 +249,7 @@ describe("gate chain", () => {
   });
 
   it("requires authentication before any handler work", async () => {
-    const response = await get("/api/matches/daily", { "x-firebase-subject": "" });
+    const response = await get("/api/matches/daily", { "x-test-supabase-subject": "" });
     expect(response.status).toBe(401);
     expect(state.rpc).not.toHaveBeenCalled();
   });
@@ -364,8 +364,10 @@ describe("GET /matches/daily", () => {
 
   it("passes the caller's H3 rings and pool size to the candidate RPC", async () => {
     await get("/api/matches/daily");
-    expect(state.rpc).toHaveBeenCalledWith("mutual_match_candidates_v1", {
+    expect(state.rpc).toHaveBeenCalledWith("mutual_match_candidates_v2", {
       p_uid: me,
+      p_offer_variants: ["farming"],
+      p_need_variants: ["business"],
       p_ring6: expect.arrayContaining([callerRow.h3_res6]),
       p_ring8: expect.arrayContaining([callerRow.h3_res8]),
       p_limit: 200,
@@ -512,7 +514,7 @@ describe("POST /matches/handshake", () => {
   });
 
   it("returns 401 without an auth subject", async () => {
-    const response = await post("/api/matches/handshake", { userId: candidateA }, { "x-firebase-subject": "" });
+    const response = await post("/api/matches/handshake", { userId: candidateA }, { "x-test-supabase-subject": "" });
     expect(response.status).toBe(401);
   });
 
