@@ -1,6 +1,6 @@
 # Supabase live recheck — 29 December 2026
 
-**Scope:** read-only verification of the connected Brain Drain Primary and Staging Supabase projects. This document supplements, and does not replace, the owner acceptance runbook.
+**Scope:** read-only verification of the Brain Drain Primary Supabase project. Staging is no longer part of the Brain Drain delivery plan at the user's direction; its separate deletion is not exposed by the connected Supabase integration.
 
 ## Primary project
 
@@ -28,25 +28,31 @@ The connected SQL executor is `postgres`; `pg_has_role(current_user, 'supabase_a
 
 Supabase lists development branch `ab279bd1-fc88-4332-97f4-763ae6b7a314` (`main`) as `MIGRATIONS_FAILED`. The available branch listing does not expose the underlying migration failure detail. No reset, rebase, migration repair, or data-discard operation was attempted. Obtain the exact failure output and reconcile it against the 80-record Primary ledger and the repository provenance report before proposing a recovery action.
 
-## Staging project
+## Staging scope decision
 
-- Project: `BRAIN-DRAIN-STAGING` (`gscuwaoyipuujkbvdefr`)
-- Status: `INACTIVE`
-- It was not restored during this pass. Waking an inactive project can incur compute charges; the staging API origin and staging-only credentials are also needed for the real two-account signed-JWT acceptance harness. Obtain owner approval for the wake-up and confirm the intended staging API origin before proceeding.
+The user has directed that `BRAIN-DRAIN-STAGING` (`gscuwaoyipuujkbvdefr`) is not wanted and may be deleted. Staging provisioning and signed-JWT acceptance are therefore removed from the delivery plan. The connected Supabase integration exposes project listing, inspection, pause and restore actions, but no project-deletion action. No deletion or substitute pause was performed. An authorized project owner must delete this exact Staging project through the Supabase Dashboard. Do not delete or modify Primary (`reemwkxwtchqsjjmtjuh`).
 
 ## Owner-controlled tasks still required
 
 1. Enable leaked-password/HIBP protection in Auth and verify the resulting Auth configuration.
 2. Configure custom SMTP through the secure Supabase Dashboard or Management API path. Do not share SMTP credentials in chat, issues, or source control. Recheck the actual saved SMTP state after configuration; the current Supabase integration does not expose an Auth-config read/write action in this session.
 3. Apply proposal 0033 from an authorized `supabase_admin`/database-owner session after a verified backup; then rerun catalog postconditions.
-4. Diagnose and recover the failed development branch without resetting or discarding data.
-5. Obtain approval for any staging wake-up cost; then run signed-JWT two-account acceptance against the actual staging API and clean up test accounts/data.
-6. Reconcile the live `mutual_match_v1` flag with the repository and Cloudflare release interlocks without exposing the feature.
-7. Complete a Primary-derived encrypted PostgreSQL + Auth + Storage backup/restore rehearsal.
-8. Verify live Cloudflare Worker/Static Assets, bindings, secrets, DNS, TLS, health, auth, API, rate limits, logs, alerts and rollback.
-9. Configure and verify GitHub `main` branch protection/ruleset and required Actions variables/secrets.
-10. Complete keyboard, screen-reader, contrast, responsive and physical-device accessibility acceptance.
+4. Diagnose and recover the failed Primary development branch without resetting or discarding data.
+5. Reconcile the live `mutual_match_v1` flag with the repository and Cloudflare release interlocks without exposing the feature.
+6. Complete a Primary-derived encrypted PostgreSQL + Auth + Storage backup/restore rehearsal.
+7. Verify live Cloudflare Worker/Static Assets, bindings, secrets, DNS, TLS, health, auth, API, rate limits, logs, alerts and rollback.
+8. Configure and verify GitHub `main` branch protection/ruleset and required Actions variables/secrets.
+9. Complete keyboard, screen-reader, contrast, responsive and physical-device accessibility acceptance.
+10. Record owner sign-off, rollback target, backup timestamp and release candidate SHA before production release.
+
+## Automated evidence — 29 December 2026
+
+- PR #159 integration head `89af5c5f56238929317e6805b80abf190b0c1704`: exact-head CI run `52486189744` passed all 8 jobs, including Chromium/Firefox/WebKit E2E and Docker build/runtime smoke.
+- PR #165 documentation head `a6328eabd10ee8821d0eb527b7e73b29b1905a46`: run `52497743595` has passed lint, typecheck, unit/integration tests, RPC contract audit, migration provenance audit, dependency security audit, production build, bundle budget, Netlify artifacts/functions, Cloudflare Worker dry-run/local smoke, mutual-match handshake, UUID follow counter, TSRG snapshot concurrency, binary comment vote, and encrypted PostgreSQL backup/isolated restore.
+- Browser E2E (Chromium + Firefox + WebKit) was still running at the time of this report update. Docker is skipped by this push-branch workflow condition; the separate PR #159 exact-head run passed Docker build/runtime smoke.
+- PR #159 remains open and unmerged; PR #165 remains documentation-only and draft.
+- CI's disposable PostgreSQL backup/restore is not a Primary-derived PostgreSQL + Auth + Storage restore. CI cannot certify live Supabase, Cloudflare or physical-device acceptance.
 
 ## Change and release safety
 
-This recheck changed no database rows, schema, migration ledger, RLS policy, ACL, Auth setting, feature flag, secret, Cloudflare setting, or deployment. PR #159 remains open and unmerged; PR #165 remains documentation-only and draft. A passing repository CI run is not a substitute for these live owner-controlled gates. Do not merge or deploy until the gates have direct evidence and the owner explicitly approves release.
+This recheck changed no database rows, schema, migration ledger, RLS policy, ACL, Auth setting, feature flag, secret, Cloudflare setting, deployment, or Primary user data. No staging project deletion was performed because the connected integration has no project-delete action. Do not merge or deploy until the remaining gates have direct evidence and the owner explicitly approves release.
