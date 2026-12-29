@@ -363,6 +363,12 @@ jobs:
       - name: Install browsers
         timeout-minutes: 10
         run: npx playwright install --with-deps chromium firefox webkit
+      # axe-core CLI uses Selenium/ChromeDriver rather than Playwright's driver.
+      # Install a mutually compatible Chrome + ChromeDriver pair; the runner's
+      # preinstalled Chrome can be one major version ahead/behind the driver.
+      - name: Install matching Chrome and ChromeDriver for axe-core
+        timeout-minutes: 5
+        run: npx --yes browser-driver-manager install chrome
       - name: Build isolated local-only application
         env:
           NODE_ENV: production
