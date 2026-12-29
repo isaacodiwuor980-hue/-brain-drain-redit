@@ -12,8 +12,9 @@ This dated snapshot supersedes older repository, CI, Supabase, and hosting statu
 ### Exact source and CI
 
 - Integration candidate: PR #159, branch `arena/6d15e837-brain-drain-redit`, current head `89af5c5f56238929317e6805b80abf190b0c1704`; PR remains open and unmerged.
-- CI run `52484518650` passed all 8 jobs for the earlier head `8646879708403e8eec8097f2ffd801860b25651d`. It does not certify the newer current head.
-- Exact-head PR CI run `52486189744` for `89af5c5f56238929317e6805b80abf190b0c1704` was still in progress at the latest check. Do not merge until every required job completes successfully.
+- Earlier CI run `52484518650` passed all 8 jobs for head `8646879708403e8eec8097f2ffd801860b25651d`.
+- Exact-head PR CI run `52486189744` for current head `89af5c5f56238929317e6805b80abf190b0c1704` has now completed successfully with all 8 jobs green, including lint/typecheck/test/audit/build, encrypted disposable restore, browser E2E across Chromium/Firefox/WebKit, PostgreSQL concurrency suites, and Docker runtime smoke.
+- Documentation push CI run `52486474862` for commit `c3add2b07a03c5bb9aef0a2578b71f808a3af3bf` has also completed successfully. This validates documentation-branch CI, not live service readiness.
 - Documentation PR #165 remains a draft, based on the PR #159 integration branch. Keep it dependent on #159; do not retarget it to `main` while its branch contains the integration history.
 - GitHub rulesets query returned an empty list. The current integration could not read classic branch protection (HTTP 403); owner verification/configuration is still required.
 
@@ -33,7 +34,7 @@ This dated snapshot supersedes older repository, CI, Supabase, and hosting statu
 5. **GitHub owner:** configure a `main` ruleset requiring successful exact-head CI and review, prohibit force pushes, verify Actions secrets/variables by presence only, and ensure the final candidate has all required checks green.
 6. **Accessibility/release owner:** complete keyboard, screen-reader, contrast, responsive and physical-device checks; record backup timestamp, exact release SHA, rollback target and explicit owner sign-off.
 
-Keep all shared features dark-gated. No production deployment or merge to `main` is authorized by this checklist alone.
+Keep all shared features dark-gated. CI is now green for the current integration head, but no production deployment or merge to `main` is authorized by this checklist alone.
 
 ## 1. Operating rules
 
