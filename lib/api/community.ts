@@ -479,10 +479,10 @@ export const expertsApi = {
   submitForReview: (id: string) =>
     authedApi.post<{ ok: boolean; status: "pending_review" }>(`/api/experts/${encodeURIComponent(id)}/submit`),
 
-  adminReview: (id: string, decision: "verified" | "rejected", notes?: string) =>
+  adminReview: (id: string, decision: "verified" | "rejected", notes?: string, approvedTags?: string[]) =>
     authedApi.post<{ ok: boolean; status: "verified" | "rejected" }>(
       `/api/experts/${encodeURIComponent(id)}/verify`,
-      { decision, notes },
+      { decision, notes, approvedTags },
     ),
 };
 

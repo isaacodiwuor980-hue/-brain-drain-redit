@@ -55,7 +55,8 @@ const DOMAIN_BY_ALIAS = new Map(Object.entries(DOMAIN_ALIASES).flatMap(([d, list
 
 /** One spelling per field, so "medical" cannot dodge the rule for "medicine". */
 export function canonicalDomain(tag: string): string {
-  const key = tag.trim().toLowerCase().replace(/[\s_]+/g, "-");
+  // Punctuation must not mint a second field: "medicine." is still medicine.
+  const key = tag.normalize("NFKC").trim().toLowerCase().replace(/[\s_.:-]+/g, "-").replace(/^-|-$/g, "");
   return DOMAIN_BY_ALIAS.get(key) ?? key;
 }
 
@@ -114,10 +115,18 @@ const KEEP = { contributorScore: 2.4, expertScore: 8, maxFailureRate: 0.15, maxB
 
 const sourceKey = (e: EvidenceEvent) => (e.sourceId ? `${e.userId}\n${e.type}\n${e.sourceId}` : null);
 
+/** One person's judgement cannot undo a result that was checked against an artifact or outcome. */
+const overrides = (next: EvidenceEvent, old: EvidenceEvent) =>
+  next.method !== "human_adjudication" || old.method === "human_adjudication";
+
 /** Re-checks of one source count once; the latest result wins. Input is oldest first. */
 function latestPerSource(events: readonly EvidenceEvent[]): EvidenceEvent[] {
   const latest = new Map<string | number, EvidenceEvent>();
-  events.forEach((e, i) => latest.set(sourceKey(e) ?? i, e));
+  events.forEach((e, i) => {
+    const key = sourceKey(e) ?? i;
+    const old = latest.get(key);
+    if (!old || overrides(e, old)) latest.set(key, e);
+  });
   return [...latest.values()];
 }
 
@@ -145,6 +154,7 @@ class Tally {
     const key = sourceKey(e);
     if (key) {
       const old = this.current.get(key);
+      if (old && !overrides(e, old)) return;
       if (old) this.apply(old, -1);
       this.current.set(key, e);
     }

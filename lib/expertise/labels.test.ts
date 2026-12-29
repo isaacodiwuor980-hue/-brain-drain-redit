@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import { canonicalDomain, domainLabel, socialStyleLabel, trustRank, type EvidenceEvent } from "./labels";
 
 const NOW = Date.parse("2026-12-20T00:00:00Z");
@@ -82,4 +82,21 @@ test("a 50/50 prediction is not counted as a failure", () => {
   const record = Array.from({ length: 14 }, (_, i) => event(i, "correction_accepted", i * 20));
   const unsure = [1, 2, 3].map((i) => event(20 + i, "prediction_resolved", i));
   expect(domainLabel("u", "math", [...record, ...unsure], new Set(["s1", "s2"]), now)?.level).toBe("expert");
+});
+
+describe("evidence hardening", () => {
+  it("does not let punctuation mint a second medical field", () => {
+    for (const spelling of ["medicine.", "Medicine:", "medical..", "_health_"]) {
+      expect(canonicalDomain(spelling)).toBe("medicine");
+    }
+  });
+});
+
+describe("proven results", () => {
+  it("cannot be overwritten by one person's later judgement", () => {
+    const proven = events("u", 16, ["s1", "s2"], 25, { method: "artifact_verified" })
+      .map((e, i) => ({ ...e, sourceId: `task-${i}` }));
+    const disputes = proven.map((e) => ({ ...e, method: "human_adjudication" as const, outcome: 0, verifiedBy: "s1", at: NOW }));
+    expect(domainLabel("u", "gardening", [...proven, ...disputes], seeds, NOW)?.level).toBe("expert");
+  });
 });
