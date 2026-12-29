@@ -121,14 +121,10 @@ test.describe("Create experience", () => {
     });
     await page.getByRole("button", { name: "Post", exact: true }).last().click();
 
-    await expect(page.getByRole("dialog").getByText("Saved on this device only", { exact: true })).toBeVisible();
-    // Closing the composer must keep the persisted local post and clearly
-    // distinguish it from edits that were never submitted.
-    page.once("dialog", async (dialog) => {
-      expect(dialog.message()).toContain("last submitted version is saved on this device");
-      await dialog.accept();
-    });
-    await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
+    // Expected guest-session saves close the composer immediately and show
+    // an honest device-only toast; they do not leave a submitted draft open.
+    await expect(page.getByText("Saved on this device only", { exact: true })).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(page.getByText(content, { exact: true })).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText("Device only", { exact: true })).toBeVisible();
 
