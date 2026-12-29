@@ -12,7 +12,7 @@ interface AgeCheckScreenProps {
 
 /**
  * Shown to a signed-in account with no valid birthday. The sign-up wizard asks
- * for one, but "Continue with Google" creates an account without passing it.
+ * for one, but accounts made before the sign-up form asked (or through another route) have not passed it.
  */
 export function AgeCheckScreen({ onConfirm, onSignOut }: AgeCheckScreenProps) {
   const [birthday, setBirthday] = useState("");

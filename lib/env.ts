@@ -58,6 +58,10 @@ export const env = {
   apiEnabled: !localOnly,
   apiTimeoutMs: readNumber("VITE_API_TIMEOUT", 15_000),
   features: {
+    /** Temporary, for the run-up to launch: set to false to require an account. */
+    guestAccess: readBoolean("VITE_ENABLE_GUEST_ACCESS", true),
+    /** Temporary, for the run-up to launch: set to false to hide sample brains. */
+    demoContent: readBoolean("VITE_ENABLE_DEMO", true),
     analytics: readBoolean("VITE_ENABLE_ANALYTICS", true),
     notifications: readBoolean("VITE_ENABLE_NOTIFICATIONS", true),
     social: readBoolean("VITE_ENABLE_SOCIAL_FEATURES", true),

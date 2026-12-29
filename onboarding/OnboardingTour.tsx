@@ -1,3 +1,4 @@
+import { env } from "@/lib/env";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { BrainCircuit, Wifi, PlayCircle, ChevronRight, Check } from "lucide-react";
@@ -79,7 +80,7 @@ export function OnboardingTour({ onFinish, onTrySample }: OnboardingTourProps) {
             {!isLast && <ChevronRight className="w-4 h-4" />}
           </Button>
 
-          {isLast && (
+          {isLast && env.features.demoContent && (
             <Button onClick={onTrySample} variant="outline" size="lg" className="w-full h-12 rounded-[16px] text-base gap-2">
               <PlayCircle className="w-4 h-4" /> Try a sample brain
             </Button>

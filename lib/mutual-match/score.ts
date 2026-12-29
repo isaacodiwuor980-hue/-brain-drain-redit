@@ -123,6 +123,29 @@ export interface MutualUtilityResult {
   matchedTags: string[];
 }
 
+/**
+ * A business that needs customers is helped by anyone who needs what it sells:
+ * that person IS the customer. So "customer" counts as offered by the other
+ * side when, and only when, they need something this side offers.
+ */
+export function withCustomers(
+  myOffers: readonly string[],
+  myNeeds: readonly string[],
+  theirOffers: readonly string[],
+  theirNeeds: readonly string[],
+): { myOffers: string[]; theirOffers: string[] } {
+  const buys = (needs: readonly string[], offers: readonly string[]) =>
+    needs.some((tag) => tag !== CUSTOMER && offers.includes(tag));
+  const add = (offers: readonly string[], wanted: readonly string[], isBuyer: boolean) =>
+    isBuyer && wanted.includes(CUSTOMER) && !offers.includes(CUSTOMER) ? [...offers, CUSTOMER] : [...offers];
+  return {
+    myOffers: add(myOffers, theirNeeds, buys(myNeeds, theirOffers)),
+    theirOffers: add(theirOffers, myNeeds, buys(theirNeeds, myOffers)),
+  };
+}
+
+const CUSTOMER = "customer";
+
 export function mutualUtility(
   aOffers: readonly string[],
   aNeeds: readonly string[],
@@ -296,12 +319,8 @@ export function trustComponent(value: number | null | undefined): number {
  * Deterministic: same inputs → same score, no randomness, no I/O.
  */
 export function computeMatchScore(inputs: MatchInputs): MatchScoreResult {
-  const utility = mutualUtility(
-    inputs.myOffers,
-    inputs.myNeeds,
-    inputs.theirOffers,
-    inputs.theirNeeds,
-  );
+  const offers = withCustomers(inputs.myOffers, inputs.myNeeds, inputs.theirOffers, inputs.theirNeeds);
+  const utility = mutualUtility(offers.myOffers, inputs.myNeeds, offers.theirOffers, inputs.theirNeeds);
 
   // Sharing the wider res-6 cell is worth a floor: a few kilometres apart is
   // still the same part of town, which res-8 decay alone scores near zero.

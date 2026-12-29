@@ -30,6 +30,7 @@ import { requireMappedIdentity } from "../middleware/identity-map";
 import { requireServerFeature } from "../middleware/server-feature-flag";
 import {
   computeMatchScore,
+  withCustomers,
   explainMatch,
   normalizeBfi10,
   type MatchInputs,
@@ -258,6 +259,7 @@ router.get(
           theirTrust: asTrust(row.trust_score),
         };
         const result = computeMatchScore(inputs);
+        const exchange = withCustomers(myOffers, myNeeds, theirOffers, theirNeeds);
         const metres =
           myH3 && row.h3_res8 ? distanceMetersRes8(myH3, row.h3_res8) : null;
         const displayName = row.display_name?.trim() || row.username;
@@ -270,8 +272,8 @@ router.get(
           breakdown: result.breakdown,
           isMutual: result.isMutual,
           matchedTags: result.matchedTags,
-          youGet: myNeeds.filter((tag) => theirOffers.includes(tag)),
-          theyGet: theirNeeds.filter((tag) => myOffers.includes(tag)),
+          youGet: myNeeds.filter((tag) => exchange.theirOffers.includes(tag)),
+          theyGet: theirNeeds.filter((tag) => exchange.myOffers.includes(tag)),
           distanceMeters: metres === null ? null : Math.round(metres / 100) * 100,
           reasons: explainMatch(result, displayName),
         };

@@ -1,3 +1,4 @@
+import { env } from "@/lib/env";
 import { AgeCheckScreen } from "./AgeCheckScreen";
 import { birthdayError } from "@/lib/signup-validation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, ReactNode } from "react";
@@ -33,7 +34,6 @@ interface AuthContextType {
   profile: UserProfile | null;
   loading: boolean;
   isGuest: boolean;
-  signIn: () => Promise<void>;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   signUpWithEmail: (
     email: string,
@@ -191,7 +191,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let mounted = true;
     providerMountedRef.current = true;
-    const guestId = safeStorage.getItem(GUEST_STORAGE_KEY);
+    // With guest access off, a stored guest is ignored (its local data is kept).
+    const guestId = env.features.guestAccess ? safeStorage.getItem(GUEST_STORAGE_KEY) : null;
     guestIdRef.current = guestId;
     const storedSupabaseSession = supabaseAuth.getCurrentSession();
     guestSessionActiveRef.current = Boolean(guestId && !storedSupabaseSession);
@@ -223,7 +224,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
 
     const enterAutoGuest = () => {
-      if (!mounted || guestOverrideRef.current || authScreenRef.current !== "none" || hasAuthCallbackInUrl()) {
+      if (!env.features.guestAccess || !mounted || guestOverrideRef.current || authScreenRef.current !== "none" || hasAuthCallbackInUrl()) {
         return false;
       }
       const autoGuestId = guestIdRef.current || `guest-${crypto.randomUUID().substring(0, 8)}`;
@@ -405,29 +406,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [toast, purgeQueryCache, setAuthScreenSafe]);
 
-  const signIn = async () => {
-    if (!supabaseAuth.isConfigured()) {
-      toast({ title: "Authentication not configured", description: "Set the Supabase URL and publishable key for this environment.", variant: "destructive" });
-      return;
-    }
-    setSigningIn(true);
-    guestOverrideRef.current = false;
-    guestSessionActiveRef.current = false;
-    // Keep a guest identity recoverable until Supabase confirms sign-in.
-    // applySession() removes the guest key only after a valid session arrives.
-    try {
-      await supabaseAuth.signInWithGoogle();
-    } catch (error) {
-      if (guestIdRef.current) {
-        guestSessionActiveRef.current = true;
-        guestOverrideRef.current = true;
-      }
-      const message = error instanceof Error ? error.message : "Could not start Google sign-in.";
-      toast({ title: "Sign-in failed", description: message, variant: "destructive" });
-      setSigningIn(false);
-    }
-  };
-
   const signInWithEmail = async (email: string, password: string) => {
     setSigningIn(true);
     guestOverrideRef.current = false;
@@ -552,7 +530,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // During bootstrap, only allow guest mode when no Supabase session or
     // auth callback is waiting to be validated. This prevents a guest choice
     // from masking a valid account or OAuth callback.
-    if (duringBootstrap && hasAuthCallbackInUrl()) return Promise.resolve();
+    if (!env.features.guestAccess || (duringBootstrap && hasAuthCallbackInUrl())) return Promise.resolve();
 
     setAuthScreenSafe("none");
     guestOverrideRef.current = true;
@@ -677,9 +655,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           <span>Checking your saved session…</span>
         </div>
         <p className="max-w-sm text-center text-xs text-muted-foreground">
-          Supabase is taking longer than usual. You can continue locally without waiting. This clears the saved sign-in on this browser only; other devices stay signed in.
+          {env.features.guestAccess ? "Supabase is taking longer than usual. You can continue locally without waiting. This clears the saved sign-in on this browser only; other devices stay signed in." : "Supabase is taking longer than usual. Check your connection."}
         </p>
-        {!hasAuthCallbackInUrl() && (
+        {env.features.guestAccess && !hasAuthCallbackInUrl() && (
           <Button
             type="button"
             variant="outline"
@@ -710,7 +688,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return (
       <SignInScreen
         signingIn={signingIn}
-        onGoogleSignIn={signIn}
         onEmailSignIn={signInWithEmail}
         onCreateAccount={() => setAuthScreenSafe("signup")}
         onContinueAsGuest={async () => {
@@ -760,7 +737,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, profile, loading, isGuest: isGuestUser(user), signIn, signInWithEmail, signUpWithEmail, openSignIn, openSignUp, logOut, updateProfileData }}>
+    <AuthContext.Provider value={{ user, profile, loading, isGuest: isGuestUser(user), signInWithEmail, signUpWithEmail, openSignIn, openSignUp, logOut, updateProfileData }}>
       {children}
     </AuthContext.Provider>
   );

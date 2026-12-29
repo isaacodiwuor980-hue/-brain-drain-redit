@@ -481,19 +481,6 @@ export const supabaseAuth = {
     });
   },
 
-  async signInWithGoogle(): Promise<void> {
-    const { verifier, challenge } = await createPkcePair();
-    storePkceVerifier(verifier);
-    const query = new URLSearchParams({
-      provider: "google",
-      redirect_to: callbackUrl(),
-      code_challenge: challenge,
-      code_challenge_method: "s256",
-      scopes: "openid email profile",
-    });
-    window.location.assign(`${authUrl("authorize")}?${query.toString()}`);
-  },
-
   async resetPasswordForEmail(email: string): Promise<void> {
     // Generate and persist a PKCE verifier before asking Auth to email a reset link.
     const { verifier, challenge } = await createPkcePair();

@@ -1,3 +1,4 @@
+import { env } from "@/lib/env";
 import { useEffect, useState, useMemo, useCallback, useRef, lazy, Suspense } from "react";
 import { useSocial } from "@/hooks/use-social";
 import { PostCard } from "@/components/feed/PostCard";
@@ -291,13 +292,15 @@ export function HomeFeed() {
     return (
       <div className="max-w-2xl mx-auto min-h-screen border-x border-border/50 bg-background/50">
         <div className="px-3 pt-3">
-          <QuickDecision
-            onSaveBrain={handleQuickDecisionSave}
-            onCreateOwn={() => {
-              window.dispatchEvent(new CustomEvent("bd:open-brain-wizard"));
-              navigate("/library?create=brain");
-            }}
-          />
+          {env.features.demoContent && (
+            <QuickDecision
+              onSaveBrain={handleQuickDecisionSave}
+              onCreateOwn={() => {
+                window.dispatchEvent(new CustomEvent("bd:open-brain-wizard"));
+                navigate("/library?create=brain");
+              }}
+            />
+          )}
         </div>
         <div className="p-4 space-y-4" aria-busy="true" aria-label="Loading your feed">
           {[1, 2, 3].map((i) => <PostSkeleton key={i} />)}
@@ -323,25 +326,27 @@ export function HomeFeed() {
       {/* PHASE 3 — frictionless onboarding: run a REAL decision brain here,
           above the fold, before any feed data, auth prompt, or IDB read. */}
       <div className="px-3 pt-3">
-        <QuickDecision
-          onSaveBrain={handleQuickDecisionSave}
-          onCreateOwn={() => {
-            setCreatorPostType("post");
-            setSelectedQuestionForAnswer(null);
-            // The brain wizard lives in the library; the event handles the
-            // "already there" case and the query param handles navigation.
-            window.dispatchEvent(new CustomEvent("bd:open-brain-wizard"));
-            navigate("/library?create=brain");
-          }}
-          onExploreSamples={() => {
-            try {
-              sessionStorage.setItem("brain-drain-open-sample", "1");
-            } catch {
-              /* private mode — the library still opens normally */
-            }
-            setLocation("/library?workspace=device");
-          }}
-        />
+        {env.features.demoContent && (
+          <QuickDecision
+            onSaveBrain={handleQuickDecisionSave}
+            onCreateOwn={() => {
+              setCreatorPostType("post");
+              setSelectedQuestionForAnswer(null);
+              // The brain wizard lives in the library; the event handles the
+              // "already there" case and the query param handles navigation.
+              window.dispatchEvent(new CustomEvent("bd:open-brain-wizard"));
+              navigate("/library?create=brain");
+            }}
+            onExploreSamples={() => {
+              try {
+                sessionStorage.setItem("brain-drain-open-sample", "1");
+              } catch {
+                /* private mode — the library still opens normally */
+              }
+              setLocation("/library?workspace=device");
+            }}
+          />
+        )}
       </div>
 
       {/* A failed feed fetch does not make unverified cached posts safe. */}

@@ -220,6 +220,18 @@ function post(path: string, body: unknown, headers: Record<string, string> = {})
   });
 }
 
+describe("business and customer", () => {
+  it("tells a business that the person who needs its product is its customer", async () => {
+    state.getOne.mockImplementation(async (table: string) =>
+      table === "profiles" ? { ...callerRow, offers_tags: ["catering"], needs_tags: ["customers"] } : null);
+    state.get.mockImplementation(async (table: string) =>
+      table === "profiles" ? [{ ...candidateRows[2], offers_tags: [], needs_tags: ["catering"] }] : []);
+    state.rpc.mockResolvedValue([candidateC]);
+    const body = await (await get("/api/matches/daily")).json();
+    expect(body.matches[0]).toMatchObject({ isMutual: true, youGet: ["customer"], theyGet: ["catering"] });
+  });
+});
+
 describe("gate chain", () => {
   it("returns 404 FEATURE_DISABLED with no-store when the source gate is closed", async () => {
     state.sourceGate = false;

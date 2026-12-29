@@ -1,3 +1,4 @@
+import { env } from "@/lib/env";
 import { useEffect, useState } from "react";
 import { useSearch } from "wouter";
 import { Brain, BrainData, Branch, Node } from "@/lib/types";
@@ -310,9 +311,11 @@ export function Dashboard({
           <Button variant="ghost" size="sm" onClick={() => setIsImportOpen(true)} title="Import" aria-label="Import brains">
             <Download className="w-4 h-4" />
           </Button>
-          <Button variant="outline" size="sm" onClick={() => setIsSamplesOpen(true)} className="gap-2">
-            <PlayCircle className="w-4 h-4" /> Samples
-          </Button>
+          {env.features.demoContent && (
+            <Button variant="outline" size="sm" onClick={() => setIsSamplesOpen(true)} className="gap-2">
+              <PlayCircle className="w-4 h-4" /> Samples
+            </Button>
+          )}
           <Button size="sm" onClick={() => setIsWizardOpen(true)}>
             <Plus className="w-4 h-4 mr-2" /> New Brain
           </Button>
@@ -336,14 +339,18 @@ export function Dashboard({
                   </>
                 ) : (
                   <>
-                    <h3 className="text-lg font-medium mb-1">Start with a sample</h3>
+                    <h3 className="text-lg font-medium mb-1">{env.features.demoContent ? "Start with a sample" : "No brains yet"}</h3>
                     <p className="text-muted-foreground max-w-sm mx-auto mb-6">
-                      Try a ready-made decision brain to see how it works, then fork and edit it into your own.
+                      {env.features.demoContent
+                        ? "Try a ready-made decision brain to see how it works, then fork and edit it into your own."
+                        : "Build your first decision brain."}
                     </p>
                     <div className="flex items-center justify-center gap-3">
-                      <Button onClick={() => setIsSamplesOpen(true)} className="gap-2">
-                        <PlayCircle className="w-4 h-4" /> Try a sample
-                      </Button>
+                      {env.features.demoContent && (
+                        <Button onClick={() => setIsSamplesOpen(true)} className="gap-2">
+                          <PlayCircle className="w-4 h-4" /> Try a sample
+                        </Button>
+                      )}
                       <Button variant="outline" onClick={() => setIsWizardOpen(true)} className="gap-2">
                         <Plus className="w-4 h-4" /> Build your own
                       </Button>

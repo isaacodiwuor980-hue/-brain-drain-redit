@@ -114,8 +114,6 @@ describe("Supabase Auth PKCE lifecycle", () => {
         "a-long-test-password",
         "Alice",
       )).rejects.toThrow(/requires browser session storage/i);
-      await expect(supabaseAuth.signInWithGoogle())
-        .rejects.toThrow(/requires browser session storage/i);
       expect(fetchMock).not.toHaveBeenCalled();
       expect(localStorage.getItem("brain-drain.supabase.auth.v1")).toBeNull();
     } finally {

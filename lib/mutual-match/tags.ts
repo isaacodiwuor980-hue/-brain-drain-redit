@@ -5,7 +5,7 @@
  */
 const FILLER = new Set(["help", "tutoring", "tutor", "lessons", "classes", "support", "coaching"]);
 /** Leading phrases that say how, not what: "help_with_math" is about math. */
-const PREFIXES = ["help_with_", "help_in_", "teaching_", "learning_", "tutoring_in_", "lessons_in_"];
+const PREFIXES = ["looking_for_", "need_", "selling_", "help_with_", "help_in_", "teaching_", "learning_", "tutoring_in_", "lessons_in_"];
 const ALIASES: Record<string, readonly string[]> = {
   math: ["maths", "mathematics"],
   mentoring: ["mentorship", "mentor"],
@@ -16,7 +16,18 @@ const ALIASES: Record<string, readonly string[]> = {
   design: ["graphic_design"],
   web_design: ["website_design"],
   delivery: ["deliveries"],
+  customer: ["client", "buyer", "wholesale_buyer"],
 };
+/** Words whose final "s" is not a plural. */
+const NOT_PLURAL = new Set(["news", "business", "analysis", "physics", "logistics", "analytics", "electronics", "sales", "graphics", "economics", "gas", "bus", "diagnosis"]);
+
+/** "seeds" and "seed" are one topic. Only the last word changes. */
+function singular(tag: string): string {
+  const word = tag.slice(tag.lastIndexOf("_") + 1);
+  if (word.length < 4 || NOT_PLURAL.has(word) || !word.endsWith("s") || /(ss|us|is)$/.test(word)) return tag;
+  if (word.endsWith("ies")) return `${tag.slice(0, -3)}y`;
+  return tag.slice(0, -1);
+}
 const CANONICAL = new Map(Object.entries(ALIASES).flatMap(([key, list]) => list.map((a) => [a, key] as const)));
 
 export function canonicalTag(input: string): string {
@@ -24,12 +35,12 @@ export function canonicalTag(input: string): string {
   const raw = input.replace(/-+/g, "_");
   const prefix = PREFIXES.find((p) => raw.startsWith(p) && raw.length > p.length);
   const tag = prefix ? raw.slice(prefix.length) : raw;
-  const direct = CANONICAL.get(tag);
+  const direct = CANONICAL.get(tag) ?? CANONICAL.get(singular(tag));
   if (direct) return direct;
   const parts = tag.split("_");
   while (parts.length > 1 && FILLER.has(parts[parts.length - 1])) parts.pop();
   const stem = parts.join("_");
-  return CANONICAL.get(stem) ?? stem;
+  return CANONICAL.get(stem) ?? CANONICAL.get(singular(stem)) ?? singular(stem);
 }
 
 export const canonicalTags = (tags: readonly string[]): string[] => [...new Set(tags.map(canonicalTag))];
@@ -38,7 +49,8 @@ export const canonicalTags = (tags: readonly string[]): string[] => [...new Set(
 export function tagVariants(tags: readonly string[]): string[] {
   const out = new Set<string>(tags);
   for (const key of canonicalTags(tags)) {
-    for (const base of [key, ...(ALIASES[key] ?? [])]) {
+    const plural = key.endsWith("y") ? [`${key}s`, `${key.slice(0, -1)}ies`] : [`${key}s`];
+    for (const base of [key, ...plural, ...(ALIASES[key] ?? []).flatMap((a) => [a, `${a}s`])]) {
       out.add(base);
       for (const prefix of PREFIXES) out.add(`${prefix}${base}`);
       for (const filler of FILLER) out.add(`${base}_${filler}`);
