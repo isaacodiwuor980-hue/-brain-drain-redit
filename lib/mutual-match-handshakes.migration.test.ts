@@ -64,7 +64,13 @@ beforeAll(async () => {
       ('00000000-0000-4000-8000-000000000001'),
       ('00000000-0000-4000-8000-000000000002'),
       ('00000000-0000-4000-8000-000000000003'),
-      ('00000000-0000-4000-8000-000000000004');
+      ('00000000-0000-4000-8000-000000000004'),
+      ('00000000-0000-4000-8000-000000000005'),
+      ('00000000-0000-4000-8000-000000000006'),
+      ('00000000-0000-4000-8000-000000000007'),
+      ('00000000-0000-4000-8000-000000000008'),
+      ('00000000-0000-4000-8000-000000000009'),
+      ('00000000-0000-4000-8000-00000000000a');
     INSERT INTO public.profiles(id, username) VALUES
       ('00000000-0000-4000-8000-000000000001', 'caller'),
       ('00000000-0000-4000-8000-000000000002', 'neighbor'),
@@ -368,6 +374,86 @@ describe("mutual-match handshakes migration", () => {
       [CALLER],
     );
     expect(allowed.rows[0].bumped).toBe(true);
+  });
+
+  it("uses v2 reciprocal offer/need variants and keeps the candidate RPC service-only", async () => {
+    await db.query(
+      `UPDATE public.profiles
+          SET offers_tags = ARRAY['design'], needs_tags = ARRAY['research']
+        WHERE id = $1`,
+      [NEIGHBOR],
+    );
+    await db.query(
+      `UPDATE public.profiles
+          SET offers_tags = ARRAY['research'], needs_tags = ARRAY['design']
+        WHERE id = $1`,
+      [CALLER],
+    );
+    const matched = await db.query<{ candidate: string }>(
+      `SELECT public.mutual_match_candidates_v2(
+         $1::uuid, ARRAY['research']::text[], ARRAY['design']::text[],
+         ARRAY[]::text[], ARRAY[]::text[], 10
+       ) AS candidate`,
+      [CALLER],
+    );
+    expect(matched.rows.map((row) => row.candidate)).toContain(NEIGHBOR);
+
+    await db.query("UPDATE public.profiles SET is_discoverable = false WHERE id = $1", [NEIGHBOR]);
+    const hidden = await db.query<{ candidate: string }>(
+      `SELECT public.mutual_match_candidates_v2(
+         $1::uuid, ARRAY['research']::text[], ARRAY['design']::text[],
+         ARRAY[]::text[], ARRAY[]::text[], 10
+       ) AS candidate`,
+      [CALLER],
+    );
+    expect(hidden.rows.map((row) => row.candidate)).not.toContain(NEIGHBOR);
+    await db.query("UPDATE public.profiles SET is_discoverable = true WHERE id = $1", [NEIGHBOR]);
+
+    for (const role of ["anon", "authenticated", "public"]) {
+      const { rows } = await db.query<{ allowed: boolean }>(
+        `SELECT has_function_privilege($1::text,
+          'public.mutual_match_candidates_v2(uuid, text[], text[], text[], text[], integer)',
+          'EXECUTE') AS allowed`,
+        [role],
+      );
+      expect(rows[0].allowed, `${role} must not execute candidate RPC`).toBe(false);
+    }
+    const { rows: service } = await db.query<{ allowed: boolean }>(
+      `SELECT has_function_privilege('service_role',
+        'public.mutual_match_candidates_v2(uuid, text[], text[], text[], text[], integer)',
+        'EXECUTE') AS allowed`,
+    );
+    expect(service[0].allowed).toBe(true);
+  });
+
+  it("does not award trust until both accounts are at least 30 days old", async () => {
+    await db.query(
+      `UPDATE public.profiles
+          SET created_at = now() - interval '29 days', trust_score = 0.50
+        WHERE id IN ($1, $2)`,
+      [NEW_USER, NEW_PARTNER],
+    );
+    expect(await handshake(NEW_USER, NEW_PARTNER)).toBe("initiated");
+    expect(await handshake(NEW_PARTNER, NEW_USER)).toBe("confirmed");
+    expect(await trust(NEW_USER)).toBeCloseTo(0.50, 10);
+    expect(await trust(NEW_PARTNER)).toBeCloseTo(0.50, 10);
+  });
+
+  it("limits trust increases to two confirmed handshakes per account in seven days", async () => {
+    await db.query(
+      `UPDATE public.profiles
+          SET created_at = now() - interval '31 days', trust_score = 0.50
+        WHERE id IN ($1, $2, $3, $4)`,
+      [LIMIT_USER, LIMIT_PARTNER_A, LIMIT_PARTNER_B, LIMIT_PARTNER_C],
+    );
+    for (const partner of [LIMIT_PARTNER_A, LIMIT_PARTNER_B, LIMIT_PARTNER_C]) {
+      expect(await handshake(LIMIT_USER, partner)).toBe("initiated");
+      expect(await handshake(partner, LIMIT_USER)).toBe("confirmed");
+    }
+    expect(await trust(LIMIT_USER)).toBeCloseTo(0.60, 10);
+    for (const partner of [LIMIT_PARTNER_A, LIMIT_PARTNER_B, LIMIT_PARTNER_C]) {
+      expect(await trust(partner)).toBeCloseTo(0.55, 10);
+    }
   });
 
   it("refuses a handshake when either account withdraws mutual-match consent", async () => {
