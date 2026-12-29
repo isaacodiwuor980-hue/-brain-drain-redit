@@ -5,6 +5,36 @@
 **Production target:** `main`  
 **Deployment target:** Cloudflare Workers + Static Assets. Production deployment remains deferred until release gates pass; Netlify is not the target.
 
+## Current release-gate snapshot — 29 December 2026
+
+This dated snapshot supersedes older repository, CI, Supabase, and hosting status statements in the historical workstream notes below. Historical entries are retained for traceability and must not be treated as current live state.
+
+### Exact source and CI
+
+- Integration candidate: PR #159, branch `arena/6d15e837-brain-drain-redit`, head `89af5c5f56238929317e6805b80abf190b0c1704`; PR remains open and unmerged.
+- Exact-head PR CI run `52486189744` completed successfully with all 8 jobs green, including lint/typecheck/tests/audits/build, encrypted disposable PostgreSQL restore, Chromium/Firefox/WebKit E2E, PostgreSQL concurrency suites, and Docker runtime smoke.
+- Documentation branch head `2f4cf15610ae07f649a8d24cc32bcb93a1cd032f` completed push CI run `52491444086` successfully. Lint, typecheck, tests, RPC/provenance/security audits, production build, bundle checks, Cloudflare Worker dry-run and local Worker runtime smoke passed; the Docker job was skipped by workflow conditions and is not counted as a pass.
+- PR #165 remains a draft documentation-only PR based on the integration branch. It must stay dependent on PR #159; its branch needs to be synchronized with the latest integration head before merge.
+- GitHub rulesets query returned no rulesets. The current integration could not read classic branch protection (HTTP 403); owner verification/configuration is still required.
+
+### Connected Supabase posture (latest repository-recorded snapshot; not re-queried live in this pass)
+
+- Primary: 80 migration-ledger records; 84/84 public tables RLS-enabled; zero direct browser table/column grants; 2 Auth users; Auth breached-password protection disabled; custom SMTP not configured; development branch `ab279bd1` is recorded as `MIGRATIONS_FAILED`.
+- Primary has a critical feature-gate mismatch: `mutual_match_v1 = true` in the database while repository `CONTENT_RELEASE_GATES.mutualMatch` and Cloudflare variable remain `false` (27/28 other Primary flags are false). Do not enable or expose the feature; owner must reconcile the database flag safely and verify it remains dark.
+- Staging: 102 migration-ledger records; 28/28 feature flags false; 2 migrations from 28 December remain pending wake/application; the project is recorded as inactive/paused, with live signed-JWT two-account acceptance outstanding.
+- No production database setting, migration, ACL, feature flag, or data was changed by this documentation work.
+
+### Remaining production blockers and owners
+
+1. **Supabase owner:** enable breached-password protection and verified custom SMTP; apply and verify proposal `0033` least-privilege default ACLs under the correct owner role; investigate/recover the failed development branch without resetting or discarding data.
+2. **Backup/recovery owner:** create and restore a Primary-derived encrypted backup that includes PostgreSQL, Auth and Storage; verify schema, row/object counts, and login behaviour in an isolated target.
+3. **Staging acceptance owner:** wake staging through the approved process; provision two controlled accounts; run signed-JWT tests against the actual staging API for ownership and cross-account denial across posts, comments, reactions, follows, messaging, Circles, Brains and Storage; redact evidence and clean up test data.
+4. **Cloudflare owner:** verify Worker + Static Assets, bindings, secrets, DNS, TLS, custom domain, environment separation, logs/alerts, health/auth/API smoke tests, rate-limit/burst/capacity measurements and rollback. Do not paste secrets into chat.
+5. **GitHub owner:** configure a `main` ruleset requiring successful exact-head CI and review, prohibit force pushes, verify Actions secrets/variables by presence only, and ensure the final candidate has all required checks green.
+6. **Accessibility/release owner:** complete keyboard, screen-reader, contrast, responsive and physical-device checks; record backup timestamp, exact release SHA, rollback target and explicit owner sign-off.
+
+Keep all shared features dark-gated. CI is green for the integration candidate, but no production deployment or merge to `main` is authorized by this checklist alone.
+
 ## 1. Operating rules
 
 - Continue in the existing Arena implementation. Do not rebuild the application or replace working modules.
