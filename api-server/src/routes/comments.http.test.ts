@@ -10,6 +10,8 @@ const state = vi.hoisted(() => ({
   configured: true,
   mutualMatch: false,
   mutualMatchOptIn: true,
+  postVisibility: "public",
+  postCommunityId: null as string | null,
   get: vi.fn(),
   getOne: vi.fn(),
   rpc: vi.fn(),
@@ -79,7 +81,7 @@ import router from "./comments";
 
 let server: Server;
 let baseUrl = "";
-const post = { id: "post-1", visibility: "public" };
+const post = { id: "post-1", visibility: "public", community_id: null as string | null };
 const mappedUser = "00000000-0000-4000-8000-000000000001";
 const row = {
   id: "comment-1",
@@ -116,6 +118,8 @@ beforeEach(() => {
   state.configured = true;
   state.mutualMatch = false;
   state.mutualMatchOptIn = true;
+  state.postVisibility = "public";
+  state.postCommunityId = null;
   state.update.mockResolvedValue(undefined);
   state.mappedId = mappedUser;
   state.authEnabled = true;
@@ -128,7 +132,7 @@ beforeEach(() => {
       }
       return { enabled: state.dbFlagEnabled };
     }
-    if (table === "posts") return { ...post, user_id: "00000000-0000-4000-8000-000000000002" };
+    if (table === "posts") return { ...post, visibility: state.postVisibility, community_id: state.postCommunityId, user_id: "00000000-0000-4000-8000-000000000002" };
     if (table === "profiles") {
       return {
         id: mappedUser,
@@ -150,6 +154,7 @@ beforeEach(() => {
     return [];
   });
   state.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+    if (name === "record_mutual_match_comm_vector_v1") return state.mutualMatchOptIn;
     if (name === "authorize_post_access_v1") {
       return {
         authorized: true,
@@ -319,53 +324,71 @@ describe("Supabase shared comment routes", () => {
     expect(body.comment.authorId).toBe(mappedUser);
   });
 
-  it("records stylometry on fresh comment writes only when mutual match is released and opted in", async () => {
+  it("records a public non-Circle comment through the atomic consent RPC", async () => {
+    state.mutualMatch = true;
     const longContent = "Thanks for sharing this detailed source with the whole community today";
-    let response = await fetch(`${baseUrl}/api/posts/post-1/comments`, {
+    const response = await fetch(`${baseUrl}/api/posts/post-1/comments`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer verified-test-token" },
-      body: JSON.stringify({ id: "styled-comment-1", parentId: null, content: longContent }),
+      body: JSON.stringify({ id: "styled-comment-public", parentId: null, content: longContent }),
     });
     expect(response.status).toBe(201);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await vi.waitFor(() => expect(state.rpc.mock.calls.some(([name]) => name === "record_mutual_match_comm_vector_v1")).toBe(true));
+    expect(state.rpc).toHaveBeenCalledWith("record_mutual_match_comm_vector_v1", expect.objectContaining({
+      p_uid: mappedUser,
+      p_alpha: 0.2,
+      p_sample: expect.arrayContaining([expect.any(Number)]),
+    }));
     expect(state.update).not.toHaveBeenCalled();
+  });
 
+  it("does not derive comment stylometry from private or Circle posts", async () => {
+    state.mutualMatch = true;
+    const longContent = "Thanks for sharing this detailed source with the whole community today";
+    for (const target of [
+      { visibility: "private", communityId: null },
+      { visibility: "public", communityId: "circle-1" },
+    ]) {
+      state.postVisibility = target.visibility;
+      state.postCommunityId = target.communityId;
+      state.rpc.mockClear();
+      const response = await fetch(`${baseUrl}/api/posts/post-1/comments`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: "Bearer verified-test-token" },
+        body: JSON.stringify({ id: `styled-comment-${target.visibility}`, parentId: null, content: longContent }),
+      });
+      expect(response.status).toBe(201);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(state.rpc.mock.calls.some(([name]) => name === "record_mutual_match_comm_vector_v1")).toBe(false);
+    }
+  });
+
+  it("delegates consent enforcement to the atomic RPC and skips idempotent replays", async () => {
     state.mutualMatch = true;
     state.mutualMatchOptIn = false;
-    response = await fetch(`${baseUrl}/api/posts/post-1/comments`, {
+    const longContent = "Thanks for sharing this detailed source with the whole community today";
+    const response = await fetch(`${baseUrl}/api/posts/post-1/comments`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer verified-test-token" },
-      body: JSON.stringify({ id: "styled-comment-1b", parentId: null, content: longContent }),
+      body: JSON.stringify({ id: "styled-comment-consent-off", parentId: null, content: longContent }),
     });
     expect(response.status).toBe(201);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(state.update).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(state.rpc.mock.calls.some(([name]) => name === "record_mutual_match_comm_vector_v1")).toBe(true));
+    expect(state.rpc).toHaveBeenCalledWith("record_mutual_match_comm_vector_v1", expect.any(Object));
 
-    state.mutualMatchOptIn = true;
-    response = await fetch(`${baseUrl}/api/posts/post-1/comments`, {
+    state.rpc.mockClear();
+    state.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+      if (name === "record_mutual_match_comm_vector_v1") return false;
+      if (name === "authorize_post_access_v1") return authorizedPostPayload(String(args.p_post_id));
+      return { id: "styled-comment-replay", postId: "post-1", replayed: true };
+    });
+    const replay = await fetch(`${baseUrl}/api/posts/post-1/comments`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer verified-test-token" },
-      body: JSON.stringify({ id: "styled-comment-2", parentId: null, content: longContent }),
+      body: JSON.stringify({ id: "styled-comment-replay", parentId: null, content: longContent }),
     });
-    expect(response.status).toBe(201);
-    await vi.waitFor(() => expect(state.update).toHaveBeenCalled());
-    const [, match, changes] = state.update.mock.calls[0];
-    expect(match).toEqual({ id: mappedUser });
-    const vector = (changes as { comm_vector: number[] }).comm_vector;
-    expect(vector).toHaveLength(4);
-
-    state.update.mockClear();
-    state.rpc
-      .mockResolvedValueOnce(authorizedPostPayload())
-      .mockResolvedValueOnce({ id: "styled-comment-3", postId: "post-1", replayed: true });
-    response = await fetch(`${baseUrl}/api/posts/post-1/comments`, {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: "Bearer verified-test-token" },
-      body: JSON.stringify({ id: "styled-comment-3", parentId: null, content: longContent }),
-    });
-    expect(response.status).toBe(200);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(state.update).not.toHaveBeenCalled();
+    expect(replay.status).toBe(200);
+    expect(state.rpc.mock.calls.some(([name]) => name === "record_mutual_match_comm_vector_v1")).toBe(false);
   });
 
   it("returns 200 for a replayed stable comment and rejects spoofed identity fields", async () => {
