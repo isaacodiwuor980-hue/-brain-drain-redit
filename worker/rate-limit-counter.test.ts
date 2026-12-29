@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { nextFixedWindowCounter } from "./rate-limit-counter";
+import { nextFixedWindowCounter, shouldRunCounterCleanup } from "./rate-limit-counter";
 
 describe("Cloudflare Durable Object fixed-window counter", () => {
+  it("runs bounded cleanup once every 64 consumes", () => {
+    expect(shouldRunCounterCleanup(1)).toBe(false);
+    expect(shouldRunCounterCleanup(63)).toBe(false);
+    expect(shouldRunCounterCleanup(64)).toBe(true);
+    expect(shouldRunCounterCleanup(128)).toBe(true);
+    expect(shouldRunCounterCleanup(0)).toBe(false);
+  });
+
   it("starts a new window at the first request", () => {
     expect(nextFixedWindowCounter(null, 10_000, 60_000)).toEqual({
       count: 1,

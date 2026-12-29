@@ -26,6 +26,11 @@ interface FixedWindowCounterState {
   resetAtMs: number;
 }
 
+/** Bound opportunistic cleanup so one consume can never delete an unbounded expired-row set. */
+export function shouldRunCounterCleanup(tick: number): boolean {
+  return Number.isSafeInteger(tick) && tick > 0 && tick % 64 === 0;
+}
+
 /** Pure fixed-window transition, shared by the Durable Object and unit tests. */
 export function nextFixedWindowCounter(
   current: FixedWindowCounterState | null,
@@ -46,6 +51,9 @@ export function nextFixedWindowCounter(
  */
 export class RateLimitCounter {
   private readonly ready: Promise<void>;
+  // Hibernation may reset this counter; that only delays cleanup, never affects
+  // rate-limit correctness. Each cleanup invocation deletes at most 25 rows.
+  private cleanupTick = 0;
 
   constructor(private readonly ctx: DurableObjectState) {
     this.ready = ctx.blockConcurrencyWhile(() => {
@@ -106,10 +114,19 @@ export class RateLimitCounter {
 
     const nowMs = Date.now();
     const next = this.ctx.storage.transactionSync(() => {
-      this.ctx.storage.sql.exec(
-        "DELETE FROM rate_limit_counters WHERE reset_at_ms <= ?",
-        nowMs,
-      );
+      this.cleanupTick += 1;
+      if (shouldRunCounterCleanup(this.cleanupTick)) {
+        this.ctx.storage.sql.exec(
+          `DELETE FROM rate_limit_counters
+           WHERE rowid IN (
+             SELECT rowid FROM rate_limit_counters
+             WHERE reset_at_ms <= ?
+             ORDER BY reset_at_ms
+             LIMIT 25
+           )`,
+          nowMs,
+        );
+      }
 
       const existing = this.ctx.storage.sql
         .exec<CounterRow>(
