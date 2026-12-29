@@ -3,7 +3,6 @@ import { useSocial } from "@/hooks/use-social";
 import { PostCard } from "@/components/feed/PostCard";
 import { PostSkeleton } from "@/components/feed/PostSkeleton";
 import { FloatingCreateButton } from "@/components/ui/CreateExperienceModal";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { CircleHelp, MessageSquare, PenSquare, BrainCircuit, Users, X } from "lucide-react";
 import { Post, PostType } from "@/lib/types";
@@ -424,26 +423,34 @@ export function HomeFeed() {
       )}
 
       <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] md:top-0 z-20 bg-background/85 backdrop-blur-xl border-b border-border/40">
-        <Tabs value={activeFeed} onValueChange={handleFeedChange} className="w-full">
-          <TabsList aria-label="Feed view" className="bg-transparent w-full h-12 flex p-0 border-b-0">
-            <TabsTrigger value="foryou" className="flex-1 h-full relative data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-bold rounded-none px-4 pb-0 text-[15px] font-medium text-muted-foreground hover:bg-muted/15 transition-all cursor-pointer">
-              <span className="relative py-3">
-                For You
-                {activeFeed === "foryou" && (
-                  <span className="absolute bottom-0 left-0 right-0 h-[3px] bg-primary rounded-full" />
-                )}
-              </span>
-            </TabsTrigger>
-            <TabsTrigger value="following" className="flex-1 h-full relative data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-bold rounded-none px-4 pb-0 text-[15px] font-medium text-muted-foreground hover:bg-muted/15 transition-all cursor-pointer">
-              <span className="relative py-3">
-                Following
-                {activeFeed === "following" && (
-                  <span className="absolute bottom-0 left-0 right-0 h-[3px] bg-primary rounded-full" />
-                )}
-              </span>
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
+        <div role="group" aria-label="Feed view" className="bg-transparent w-full h-12 flex p-0 border-b-0">
+          <button
+            type="button"
+            aria-pressed={activeFeed === "foryou"}
+            onClick={() => handleFeedChange("foryou")}
+            className={`flex-1 h-full relative rounded-none px-4 pb-0 text-[15px] font-medium transition-all cursor-pointer hover:bg-muted/15 ${activeFeed === "foryou" ? "text-foreground font-bold" : "text-muted-foreground"}`}
+          >
+            <span className="relative py-3">
+              For You
+              {activeFeed === "foryou" && (
+                <span aria-hidden="true" className="absolute bottom-0 left-0 right-0 h-[3px] bg-primary rounded-full" />
+              )}
+            </span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={activeFeed === "following"}
+            onClick={() => handleFeedChange("following")}
+            className={`flex-1 h-full relative rounded-none px-4 pb-0 text-[15px] font-medium transition-all cursor-pointer hover:bg-muted/15 ${activeFeed === "following" ? "text-foreground font-bold" : "text-muted-foreground"}`}
+          >
+            <span className="relative py-3">
+              Following
+              {activeFeed === "following" && (
+                <span aria-hidden="true" className="absolute bottom-0 left-0 right-0 h-[3px] bg-primary rounded-full" />
+              )}
+            </span>
+          </button>
+        </div>
 
       </div>
 
@@ -604,7 +611,7 @@ export function HomeFeed() {
                 Structured Brains help people organize complex decisions and
                 make useful reasoning easier to revisit.
               </p>
-              <p className="text-xs text-muted-foreground/70 italic">
+              <p className="text-xs text-muted-foreground italic">
                 Built for collective learning, useful discussion, and practical thinking.
               </p>
               <div className="flex flex-col gap-2 pt-2">
