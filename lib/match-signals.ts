@@ -6,6 +6,7 @@
 import { env } from "@/lib/env";
 import { fetchWithTimeout } from "@/lib/fetch-timeout";
 import { getVerifiedAuthToken } from "@/lib/verified-auth-token";
+import { cleanDna, cleanLanguages, type MatchPreferences } from "@/lib/mutual-match/preferences";
 
 async function postSignal(ownerId: string, path: "geo" | "activity", body: unknown): Promise<boolean> {
   const token = await getVerifiedAuthToken(ownerId);
@@ -52,3 +53,22 @@ export async function shareApproximateLocation(ownerId: string): Promise<void> {
   });
   if (!saved) throw new Error("Your location could not be saved. Try again.");
 }
+
+async function preferencesRequest(ownerId: string, body?: MatchPreferences): Promise<MatchPreferences | null> {
+  try {
+    const token = await getVerifiedAuthToken(ownerId);
+    const res = await fetchWithTimeout(`${env.apiBaseUrl ?? ""}/api/matches/preferences`, {
+      method: body ? "PUT" : "GET",
+      headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as Partial<MatchPreferences>;
+    return { languages: cleanLanguages(data.languages), dna: cleanDna(data.dna) };
+  } catch {
+    return null;
+  }
+}
+
+export const fetchMatchPreferences = (ownerId: string) => preferencesRequest(ownerId);
+export const saveMatchPreferences = (ownerId: string, value: MatchPreferences) => preferencesRequest(ownerId, value);

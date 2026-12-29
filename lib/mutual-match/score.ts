@@ -37,6 +37,7 @@
  */
 
 import { communicationSimilarity } from "./communication";
+import { dnaSimilarity, MATCH_LANGUAGES, sharedLanguages, type DnaAnswers, type MatchLanguage } from "./preferences";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -53,6 +54,11 @@ export interface OceanTraits {
 }
 
 export interface MatchInputs {
+  /** Optional, self-declared (see preferences.ts). */
+  myLanguages?: string[];
+  theirLanguages?: string[];
+  myDna?: DnaAnswers | null;
+  theirDna?: DnaAnswers | null;
   /** Caller's normalized offer tags. */
   myOffers: string[];
   /** Caller's normalized need tags. */
@@ -89,6 +95,7 @@ export interface MatchBreakdown {
 }
 
 export interface MatchScoreResult {
+  sharedLanguages?: string[];
   score: number;
   breakdown: MatchBreakdown;
   /** True when both utility directions are non-zero (2× bonus applied). */
@@ -312,6 +319,9 @@ export function trustComponent(value: number | null | undefined): number {
 // Master formula
 // ---------------------------------------------------------------------------
 
+/** A language gap lowers a match but never hides it. */
+const NO_SHARED_LANGUAGE_FACTOR = 0.85;
+
 /**
  * Computes the spec's weighted MatchScore plus the breakdown and the
  * matched-tag evidence used by the "why they match" copy.
@@ -339,6 +349,16 @@ export function computeMatchScore(inputs: MatchInputs): MatchScoreResult {
     inputs.theirCommVector,
   );
 
+  // Friendship DNA, when both answered enough, counts as half of this part.
+  const dna = dnaSimilarity(inputs.myDna, inputs.theirDna);
+  const temperament = dna === null ? personalityAndStyle : (personalityAndStyle + dna) / 2;
+
+  // Only when both people named their languages is there anything to compare.
+  const mine = inputs.myLanguages ?? [];
+  const theirs = inputs.theirLanguages ?? [];
+  const common = sharedLanguages(mine, theirs);
+  const languageGap = mine.length > 0 && theirs.length > 0 && common.length === 0;
+
   const chronotype = chronotypeOverlap(
     inputs.myHourlyActivity,
     inputs.theirHourlyActivity,
@@ -349,7 +369,7 @@ export function computeMatchScore(inputs: MatchInputs): MatchScoreResult {
   const breakdown: MatchBreakdown = {
     mutualUtility: utility.score,
     proximity,
-    oceanAndStyle: personalityAndStyle,
+    oceanAndStyle: temperament,
     chronotype,
     trust,
   };
@@ -363,7 +383,8 @@ export function computeMatchScore(inputs: MatchInputs): MatchScoreResult {
   );
 
   return {
-    score,
+    score: languageGap ? score * NO_SHARED_LANGUAGE_FACTOR : score,
+    sharedLanguages: common,
     breakdown,
     isMutual: utility.isMutual,
     matchedTags: utility.matchedTags,
@@ -389,6 +410,10 @@ export function explainMatch(
         ? `Two-way fit: ${tags} flows both directions with ${theirDisplayName}`
         : `Tag overlap: ${tags}`,
     );
+  }
+  const spoken = result.sharedLanguages ?? [];
+  if (spoken.length > 0) {
+    reasons.push(`You both speak ${spoken.map((code) => MATCH_LANGUAGES[code as MatchLanguage] ?? code).join(", ")}`);
   }
   if (breakdown.proximity >= 0.2) {
     reasons.push(breakdown.proximity >= 0.5 ? "Very close to you" : "In your area");

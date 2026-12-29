@@ -99,14 +99,14 @@ describe("complete local migration chain (no vector)", () => {
 
       const privateRpc = await createPostRpc("private-rpc-check", "private", null, "a".repeat(64));
       expect(privateRpc.rows[0].saved).toMatchObject({ visibility: "private", community_id: null, replayed: false });
-      expect((await db.query("SELECT status FROM public.post_moderation_state WHERE post_id='private-rpc-check'")).rows).toEqual([{ status: "pending" }]);
+      expect((await db.query("SELECT status FROM public.post_moderation_state WHERE post_id='private-rpc-check'")).rows).toEqual([{ status: "visible" }]);
       const privateReplay = await createPostRpc("private-rpc-check", "private", null, "a".repeat(64));
       expect(privateReplay.rows[0].saved.replayed).toBe(true);
       await expect(createPostRpc("private-rpc-check", "public", null, "b".repeat(64))).rejects.toThrow();
 
       const publicRpc = await createPostRpc("public-rpc-check", "public", null, "b".repeat(64));
       expect(publicRpc.rows[0].saved).toMatchObject({ visibility: "public", community_id: null, replayed: false });
-      expect((await db.query("SELECT status FROM public.post_moderation_state WHERE post_id='public-rpc-check'")).rows).toEqual([{ status: "pending" }]);
+      expect((await db.query("SELECT status FROM public.post_moderation_state WHERE post_id='public-rpc-check'")).rows).toEqual([{ status: "visible" }]);
 
       await db.query("INSERT INTO public.communities(id, name) VALUES ('circle-check', 'Circle Check')");
       await expect(createPostRpc("circle-rpc-check", "circle", "circle-check", "c".repeat(64))).rejects.toThrow();
@@ -200,7 +200,8 @@ describe("complete local migration chain (no vector)", () => {
         "INSERT INTO public.posts(id, user_id, topic_id, content, visibility) VALUES ('public-visible-check', $1, 'general', 'public after moderation', 'public')",
         [legacyOwner],
       );
-      expect((await db.query("SELECT status FROM public.post_moderation_state WHERE post_id='public-visible-check'")).rows).toEqual([{ status: "pending" }]);
+      expect((await db.query("SELECT status FROM public.post_moderation_state WHERE post_id='public-visible-check'")).rows).toEqual([{ status: "visible" }]);
+      await db.query("UPDATE public.post_moderation_state SET status='pending' WHERE post_id='public-visible-check'");
       expect(await candidateIds(null)).not.toContain("public-visible-check");
       expect(await candidateIds(legacyOwner)).toContain("public-visible-check");
       await db.query("UPDATE public.post_moderation_state SET status='visible' WHERE post_id='public-visible-check'");
@@ -211,8 +212,8 @@ describe("complete local migration chain (no vector)", () => {
       );
       await db.query("UPDATE public.post_moderation_state SET status='visible' WHERE post_id='public-visible-2-check'");
 
-      expect(await candidateIds(null)).toEqual(["public-visible-2-check", "public-visible-check"]);
-      expect(await candidateIds(secondUser)).toEqual(["public-visible-2-check", "public-visible-check"]);
+      expect(await candidateIds(null)).toEqual(["public-rpc-check", "public-visible-2-check", "public-visible-check"]);
+      expect(await candidateIds(secondUser)).toEqual(["public-rpc-check", "public-visible-2-check", "public-visible-check"]);
 
       await db.query("ALTER TABLE public.tsrg_feed_snapshots DISABLE TRIGGER trg_cleanup_expired_tsrg_snapshots_v1");
       const requestId = "33333333-aaaa-4bbb-8ccc-333333333333";

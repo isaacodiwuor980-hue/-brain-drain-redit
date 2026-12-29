@@ -27,6 +27,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/components/auth/AuthContext";
 import { isGuestUser } from "@/lib/user-data";
 import { MatchLocationRow } from "@/components/profile/MatchLocationRow";
+import { MatchPreferencesRow } from "@/components/profile/MatchPreferencesRow";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -787,7 +788,10 @@ export function SettingsPage() {
                         </p>
                       )}
                       {env.features.mutualMatch && env.apiEnabled && canManageMutualMatchConsent && profile?.mutualMatchOptIn && user && (
-                        <MatchLocationRow ownerId={user.uid ?? user.id} />
+                        <>
+                          <MatchLocationRow ownerId={user.uid ?? user.id} />
+                          <MatchPreferencesRow ownerId={user.uid ?? user.id} />
+                        </>
                       )}
                     </div>
                     <Switch

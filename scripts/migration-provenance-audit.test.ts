@@ -15,6 +15,8 @@ const PENDING_2026 = [
   "20261227093000_xp_awarded_by_database_v1.sql",
   "20261227094000_handshake_trust_limits_v1.sql",
   "20261227095000_messaging_respects_blocks_v1.sql",
+  "20261229090000_match_preferences_v1.sql",
+  "20261229091000_publish_public_posts_v1.sql",
 ];
 
 describe("offline migration provenance audit", () => {
@@ -63,7 +65,7 @@ describe("offline migration provenance audit", () => {
       readFile(new URL("../docs/audit-artifacts/supabase-staging-migrations-2026-12-22.json", import.meta.url), "utf8").then(JSON.parse),
     ]);
     const report = await buildMigrationProvenanceReport(primary, staging);
-    expect(report.repository.fileCount).toBe(108);
+    expect(report.repository.fileCount).toBe(110);
     expect(report.primaryHistoryArchive.fileCount).toBe(12);
     expect(report.projects[0].counts).toMatchObject({
       exact_filename_match: 7,
@@ -86,13 +88,13 @@ describe("offline migration provenance audit", () => {
       totalLedgerEntries: 37,
       resolvedCount: 37,
       unresolvedCount: 0,
-      missingFromEnvironmentCount: 84,
+      missingFromEnvironmentCount: 86,
     });
     expect(report.projects[1].provenanceResolution).toMatchObject({
       totalLedgerEntries: 83,
       resolvedCount: 83,
       unresolvedCount: 0,
-      missingFromEnvironmentCount: 25,
+      missingFromEnvironmentCount: 27,
     });
   });
 
@@ -110,7 +112,7 @@ describe("offline migration provenance audit", () => {
       totalLedgerEntries: 78,
       resolvedCount: 78,
       unresolvedCount: 0,
-      missingFromEnvironmentCount: 49,
+      missingFromEnvironmentCount: 51,
     });
     expect(
       report.projects[0].provenanceResolution.missingFromEnvironment.filter(

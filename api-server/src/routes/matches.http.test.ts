@@ -605,3 +605,20 @@ describe("POST /matches/handshake", () => {
     expect((await post("/api/matches/handshake", { userId: candidateA })).status).toBe(502);
   });
 });
+
+describe("optional match signals", () => {
+  it("still ranks when the personality table cannot be read", async () => {
+    state.getOne.mockImplementation(async (table: string) => {
+      if (table === "profiles") return callerRow;
+      throw new Error("relation does not exist");
+    });
+    state.get.mockImplementation(async (table: string) => {
+      if (table === "profiles") return candidateRows;
+      if (table === "mutual_handshakes") return [];
+      throw new Error("relation does not exist");
+    });
+    const response = await get("/api/matches/daily");
+    expect(response.status).toBe(200);
+    expect((await response.json()).matches.length).toBeGreaterThan(0);
+  });
+});

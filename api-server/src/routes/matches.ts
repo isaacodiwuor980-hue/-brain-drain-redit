@@ -36,6 +36,7 @@ import {
   type MatchInputs,
   type OceanTraits,
 } from "../../../lib/mutual-match/score";
+import { cleanDna, cleanLanguages, DNA_VERSION, MAX_LANGUAGES, type MatchPreferences } from "../../../lib/mutual-match/preferences";
 import { canonicalTags, tagVariants } from "../../../lib/mutual-match/tags";
 import { normalizeHistogram } from "../../../lib/mutual-match/activity";
 import {
@@ -170,11 +171,13 @@ router.get(
           select: SIGNAL_COLUMNS,
           filters: { id: `eq.${me}` },
         }),
+        // Personality only refines the ranking. A database without the table
+        // (or a failed read) must score as neutral, never break matching.
         supabase.getOne<PersonalityRow>("personality_results", {
           select: "user_id,openness,conscientiousness,extraversion,agreeableness,neuroticism",
           filters: { user_id: `eq.${me}` },
           order: { column: "created_at", ascending: false },
-        }),
+        }).catch(() => null),
       ]);
 
       if (caller?.mutual_match_opt_in !== true) {
@@ -216,13 +219,14 @@ router.get(
         return;
       }
 
-      const [rows, oceanByUser] = await Promise.all([
+      const [rows, oceanByUser, preferences] = await Promise.all([
         supabase.get<SignalRow>("profiles", {
           select: SIGNAL_COLUMNS,
           filters: { id: inFilter(candidateIds), is_discoverable: "eq.true", mutual_match_opt_in: "eq.true" },
           limit: CANDIDATE_POOL,
         }),
         fetchOceans(candidateIds),
+        fetchPreferences([me, ...candidateIds]),
       ]);
       // oceanByUser maps every fetched user to traits or null (neutral);
       // missing key → no personality row → also neutral.
@@ -257,6 +261,10 @@ router.get(
           sameRegion: Boolean(caller?.h3_res6 && caller.h3_res6 === row.h3_res6),
           myTrust,
           theirTrust: asTrust(row.trust_score),
+          myLanguages: preferences.get(me)?.languages,
+          theirLanguages: preferences.get(row.id)?.languages,
+          myDna: preferences.get(me)?.dna,
+          theirDna: preferences.get(row.id)?.dna,
         };
         const result = computeMatchScore(inputs);
         const exchange = withCustomers(myOffers, myNeeds, theirOffers, theirNeeds);
@@ -319,9 +327,43 @@ router.get(
   },
 );
 
+interface PreferenceRow {
+  user_id: string;
+  languages: unknown;
+  dna: unknown;
+  dna_version: string | null;
+}
+
+function toPreferences(row: PreferenceRow): MatchPreferences {
+  return {
+    languages: cleanLanguages(row.languages),
+    // Answers to an older set of questions are not comparable.
+    dna: row.dna_version === DNA_VERSION ? cleanDna(row.dna) : {},
+  };
+}
+
+/** Optional signals: an unreadable table ranks everyone as if nobody filled it in. */
+async function fetchPreferences(ids: string[]): Promise<Map<string, MatchPreferences>> {
+  const results = await Promise.all(
+    chunk(ids, PERSONALITY_CHUNK).map((part) =>
+      supabase.get<PreferenceRow>("match_preferences", {
+        select: "user_id,languages,dna,dna_version",
+        filters: { user_id: inFilter(part) },
+        limit: part.length,
+      }).catch((): PreferenceRow[] => []),
+    ),
+  );
+  const byUser = new Map<string, MatchPreferences>();
+  for (const rows of results) {
+    for (const row of rows ?? []) byUser.set(row.user_id, toPreferences(row));
+  }
+  return byUser;
+}
+
 /** Latest BFI-10 row per candidate; corrupt latest rows stay null (neutral). */
 async function fetchOceans(ids: string[]): Promise<Map<string, OceanTraits | null>> {
   const oceans = new Map<string, OceanTraits | null>();
+  // Same rule as the caller's own row: unreadable personality is neutral.
   const results = await Promise.all(
     chunk(ids, PERSONALITY_CHUNK).map((part) =>
       supabase.get<PersonalityRow>("personality_results", {
@@ -330,7 +372,7 @@ async function fetchOceans(ids: string[]): Promise<Map<string, OceanTraits | nul
         filters: { user_id: inFilter(part) },
         order: { column: "created_at", ascending: false },
         limit: 500,
-      }),
+      }).catch((): PersonalityRow[] => []),
     ),
   );
   for (const rows of results) {
@@ -624,6 +666,66 @@ router.post(
         return;
       }
       throw error;
+    }
+  },
+);
+
+const PreferencesSchema = z.object({
+  languages: z.array(z.string().max(8)).max(MAX_LANGUAGES),
+  dna: z.record(z.string().max(32), z.string().max(32)),
+}).strict();
+
+router.get(
+  "/matches/preferences",
+  requireMutualMatchRelease,
+  requireAuth,
+  requireMappedIdentity,
+  requireMutualMatchServerFeature,
+  async (req, res) => {
+    try {
+      const row = await supabase.getOne<PreferenceRow>("match_preferences", {
+        select: "user_id,languages,dna,dna_version",
+        filters: { user_id: `eq.${req.mappedUserId!}` },
+      });
+      res.json(row ? toPreferences(row) : { languages: [], dna: {} });
+    } catch {
+      // Includes a database that does not have the table yet.
+      res.status(404).json({ error: "Match preferences are not available", code: "FEATURE_UNAVAILABLE" });
+    }
+  },
+);
+
+router.put(
+  "/matches/preferences",
+  requireMutualMatchRelease,
+  requireAuth,
+  requireMappedIdentity,
+  requireMutualMatchServerFeature,
+  async (req, res) => {
+    const parsed = PreferencesSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Invalid preferences" });
+      return;
+    }
+    const saved: MatchPreferences = {
+      languages: cleanLanguages(parsed.data.languages),
+      dna: cleanDna(parsed.data.dna),
+    };
+    try {
+      const outcome = await supabase.rpc<string>("set_match_preferences_v1", {
+        p_uid: req.mappedUserId!,
+        p_languages: saved.languages,
+        p_dna: saved.dna,
+        p_dna_version: DNA_VERSION,
+      });
+      if (outcome === "consent_required") {
+        res.status(403).json({ error: "Enable mutual matching in Privacy settings first", code: "MATCHING_CONSENT_REQUIRED" });
+        return;
+      }
+      if (outcome !== "saved") throw new Error("Unexpected outcome");
+      res.json(saved);
+    } catch {
+      res.status(503).json({ error: "Preferences could not be saved", code: "PREFERENCES_UNAVAILABLE" });
     }
   },
 );
