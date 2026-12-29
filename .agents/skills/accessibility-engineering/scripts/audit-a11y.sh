@@ -37,7 +37,7 @@ case "$MODE" in
     fi
 
     echo "Running pa11y audit on $TARGET..." >&2
-    if npx --yes "pa11y@$PA11Y_VERSION" "$TARGET" --reporter json 2>/dev/null > "$TEMP_DIR/pa11y-report.json"; then
+    if npx --yes "pa11y@$PA11Y_VERSION" "$TARGET" --reporter json 2>"$TEMP_DIR/pa11y-stderr.log" > "$TEMP_DIR/pa11y-report.json"; then
       PA11Y_EXIT=0
     else
       PA11Y_EXIT=$?
@@ -46,7 +46,7 @@ case "$MODE" in
   file)
     AXE_EXIT=-1
     echo "Running pa11y on file $TARGET..." >&2
-    if npx --yes "pa11y@$PA11Y_VERSION" "$TARGET" --reporter json > "$TEMP_DIR/pa11y-report.json" 2>/dev/null; then
+    if npx --yes "pa11y@$PA11Y_VERSION" "$TARGET" --reporter json > "$TEMP_DIR/pa11y-report.json" 2>"$TEMP_DIR/pa11y-stderr.log"; then
       PA11Y_EXIT=0
     else
       PA11Y_EXIT=$?
@@ -100,6 +100,10 @@ PA11Y_STATUS=$(report_status pa11y "$TEMP_DIR/pa11y-report.json" "$PA11Y_EXIT")
 # pa11y may return non-zero when it found violations. Never turn a partial run
 # into a clean result just because the remaining engine returned an empty list.
 if [ "$PA11Y_STATUS" != "completed" ] || { [ "$MODE" = "url" ] && [ "$AXE_STATUS" != "completed" ]; }; then
+  if [ "$PA11Y_STATUS" != "completed" ] && [ -s "$TEMP_DIR/pa11y-stderr.log" ]; then
+    echo "$SCRIPT_NAME: pa11y diagnostics:" >&2
+    cat "$TEMP_DIR/pa11y-stderr.log" >&2
+  fi
   echo "$SCRIPT_NAME: incomplete audit; refusing to report a violation total" >&2
   echo "$SCRIPT_NAME: tool status: @axe-core/cli@$AXE_VERSION=$AXE_STATUS (exit $AXE_EXIT), pa11y@$PA11Y_VERSION=$PA11Y_STATUS (exit $PA11Y_EXIT)" >&2
   exit 1
