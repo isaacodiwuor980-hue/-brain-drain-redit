@@ -182,14 +182,18 @@ router.get(
 
       const ring6 = localRingRes6(caller?.h3_res6 ?? null);
       const ring8 = localRingRes8(caller?.h3_res8 ?? null);
+      const myOffers = asTagArray(caller?.offers_tags);
+      const myNeeds = asTagArray(caller?.needs_tags);
 
-      // The candidate RPC is the fail-closed boundary: it enforces
-      // discoverability and bilateral user_blocks exclusion, so any failure
-      // here must refuse to serve rather than rank an unverified pool.
+      // The v2 candidate RPC applies reciprocal offer/need variants,
+      // discoverability and bilateral user_blocks exclusion in SQL. Any
+      // failure must refuse to rank an unverified candidate pool.
       let candidateIds: string[];
       try {
-        const ids = await supabase.rpc<unknown>("mutual_match_candidates_v1", {
+        const ids = await supabase.rpc<unknown>("mutual_match_candidates_v2", {
           p_uid: me,
+          p_offer_variants: myOffers,
+          p_need_variants: myNeeds,
           p_ring6: ring6,
           p_ring8: ring8,
           p_limit: CANDIDATE_POOL,
@@ -226,8 +230,6 @@ router.get(
       const myOcean = latestOcean(callerPersonality ?? undefined);
       const myComm = normalizeCommVector(caller?.comm_vector ?? null);
       const myHourly = normalizeHistogram(caller?.hourly_activity ?? null);
-      const myOffers = asTagArray(caller?.offers_tags);
-      const myNeeds = asTagArray(caller?.needs_tags);
       const myTrust = asTrust(caller?.trust_score ?? 0.5);
       const myH3 = caller?.h3_res8 ?? null;
 
