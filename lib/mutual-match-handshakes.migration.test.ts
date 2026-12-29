@@ -537,7 +537,10 @@ describe("mutual-match handshakes migration", () => {
       "SELECT comm_vector FROM public.profiles WHERE id = $1",
       [CALLER],
     );
-    expect(vector.rows[0].comm_vector).toEqual([0.18, 0.28, 0.38, 0.48]);
+    expect(vector.rows[0].comm_vector).toHaveLength(4);
+    [0.18, 0.28, 0.38, 0.48].forEach((value, index) => {
+      expect(vector.rows[0].comm_vector[index]).toBeCloseTo(value, 5);
+    });
 
     await db.query("UPDATE public.profiles SET comm_vector = ARRAY[2,2,2,2]::real[] WHERE id = $1", [CALLER]);
     await db.query(
@@ -572,6 +575,13 @@ describe("mutual-match handshakes migration", () => {
       expect(rows[0].comm).toBe(false);
       expect(rows[0].h3).toBe(false);
     }
+    const { rows: service } = await db.query<{ comm: boolean; h3: boolean }>(
+      `SELECT
+        has_function_privilege('service_role', 'public.record_mutual_match_comm_vector_v1(uuid, real[], double precision)', 'EXECUTE') AS comm,
+        has_function_privilege('service_role', 'public.set_mutual_match_h3_cells_v1(uuid, text, text)', 'EXECUTE') AS h3`,
+    );
+    expect(service[0].comm).toBe(true);
+    expect(service[0].h3).toBe(true);
   });
 
   it("keeps the consent migration idempotent after users have opted in or out", async () => {

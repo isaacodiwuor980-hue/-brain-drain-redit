@@ -359,6 +359,9 @@ async function testLeastPrivilegeAndDefaultOff(): Promise<void> {
     anonCandidateExecute: boolean;
     authenticatedCandidateExecute: boolean;
     serviceCandidateExecute: boolean;
+    anonSignalExecute: boolean;
+    authenticatedSignalExecute: boolean;
+    serviceSignalExecute: boolean;
     browserTable: boolean;
     serviceTable: boolean;
     browserTagColumn: boolean;
@@ -376,6 +379,9 @@ async function testLeastPrivilegeAndDefaultOff(): Promise<void> {
       has_function_privilege('anon', 'public.mutual_match_candidates_v2(uuid, text[], text[], text[], text[], integer)', 'EXECUTE') AS "anonCandidateExecute",
       has_function_privilege('authenticated', 'public.mutual_match_candidates_v2(uuid, text[], text[], text[], text[], integer)', 'EXECUTE') AS "authenticatedCandidateExecute",
       has_function_privilege('service_role', 'public.mutual_match_candidates_v2(uuid, text[], text[], text[], text[], integer)', 'EXECUTE') AS "serviceCandidateExecute",
+      has_function_privilege('anon', 'public.record_mutual_match_comm_vector_v1(uuid, real[], double precision)', 'EXECUTE') AS "anonSignalExecute",
+      has_function_privilege('authenticated', 'public.record_mutual_match_comm_vector_v1(uuid, real[], double precision)', 'EXECUTE') AS "authenticatedSignalExecute",
+      has_function_privilege('service_role', 'public.record_mutual_match_comm_vector_v1(uuid, real[], double precision)', 'EXECUTE') AS "serviceSignalExecute",
       has_table_privilege('authenticated', 'public.mutual_handshakes', 'SELECT') AS "browserTable",
       has_table_privilege('service_role', 'public.mutual_handshakes', 'UPDATE') AS "serviceTable",
       has_column_privilege('anon', 'public.profiles', 'offers_tags', 'SELECT') AS "browserTagColumn",
@@ -394,6 +400,9 @@ async function testLeastPrivilegeAndDefaultOff(): Promise<void> {
   assert.equal(row.anonCandidateExecute, false, "anon must not execute candidate RPC");
   assert.equal(row.authenticatedCandidateExecute, false, "authenticated must not execute candidate RPC");
   assert.equal(row.serviceCandidateExecute, true, "service_role must execute candidate RPC");
+  assert.equal(row.anonSignalExecute, false, "anon must not execute signal RPC");
+  assert.equal(row.authenticatedSignalExecute, false, "authenticated must not execute signal RPC");
+  assert.equal(row.serviceSignalExecute, true, "service_role must execute signal RPC");
   assert.equal(row.browserTable, false, "browser roles must not read handshake rows");
   assert.equal(row.serviceTable, true, "service_role must manage handshake rows");
   assert.equal(row.browserTagColumn, false, "browser roles must not read tag columns directly");
