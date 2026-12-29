@@ -433,10 +433,15 @@ describe("POST /matches/geo", () => {
     expect((await response.json()).code).toBe("PROFILE_REQUIRED");
   });
 
+  it("refuses a location write if consent is withdrawn between the read and atomic write", async () => {
+    state.rpc.mockResolvedValue("consent_required");
+    const response = await post("/api/matches/geo", { lat: -1.28, lng: 36.81 });
+    expect(response.status).toBe(403);
+    expect((await response.json()).code).toBe("MATCHING_CONSENT_REQUIRED");
+  });
+
   it("maps storage failures to 502", async () => {
-    state.updateMatchingIds.mockRejectedValue(
-      new (await import("../lib/supabase")).SupabaseError("boom", 500),
-    );
+    state.rpc.mockRejectedValue(new (await import("../lib/supabase")).SupabaseError("boom", 500));
     expect((await post("/api/matches/geo", { lat: -1.28, lng: 36.81 })).status).toBe(502);
   });
 });
