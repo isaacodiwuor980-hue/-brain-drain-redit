@@ -4,7 +4,8 @@ SCRIPT_NAME="audit-a11y"
 AXE_VERSION="4.13.0"
 PA11Y_VERSION="9.1.1"
 # GitHub-hosted Linux runners restrict unprivileged user namespaces.
-PA11Y_CHROME_LAUNCH_CONFIG='{"args":["--no-sandbox"]}'
+PA11Y_CONFIG_FILE="$TEMP_DIR/pa11y.json"
+printf '%s\\n' '{"chromeLaunchConfig":{"args":["--no-sandbox"]}}' > "$PA11Y_CONFIG_FILE"
 TEMP_DIR=$(mktemp -d)
 trap 'rm -rf "$TEMP_DIR"' EXIT
 MODE="${1:-}"
@@ -20,12 +21,12 @@ case "$MODE" in
     echo "Running axe-core audit on $TARGET..." >&2
     if npx --yes "@axe-core/cli@$AXE_VERSION" "$TARGET" --dir "$TEMP_DIR" --save axe-report.json >&2; then AXE_EXIT=0; else AXE_EXIT=$?; fi
     echo "Running pa11y audit on $TARGET..." >&2
-    if npx --yes "pa11y@$PA11Y_VERSION" "$TARGET" --chrome-launch-config "$PA11Y_CHROME_LAUNCH_CONFIG" --reporter json 2>"$TEMP_DIR/pa11y-stderr.log" > "$TEMP_DIR/pa11y-report.json"; then PA11Y_EXIT=0; else PA11Y_EXIT=$?; fi
+    if npx --yes "pa11y@$PA11Y_VERSION" "$TARGET" --config "$PA11Y_CONFIG_FILE" --reporter json 2>"$TEMP_DIR/pa11y-stderr.log" > "$TEMP_DIR/pa11y-report.json"; then PA11Y_EXIT=0; else PA11Y_EXIT=$?; fi
     ;;
   file)
     AXE_EXIT=-1
     echo "Running pa11y on file $TARGET..." >&2
-    if npx --yes "pa11y@$PA11Y_VERSION" "$TARGET" --chrome-launch-config "$PA11Y_CHROME_LAUNCH_CONFIG" --reporter json > "$TEMP_DIR/pa11y-report.json" 2>"$TEMP_DIR/pa11y-stderr.log"; then PA11Y_EXIT=0; else PA11Y_EXIT=$?; fi
+    if npx --yes "pa11y@$PA11Y_VERSION" "$TARGET" --config "$PA11Y_CONFIG_FILE" --reporter json > "$TEMP_DIR/pa11y-report.json" 2>"$TEMP_DIR/pa11y-stderr.log"; then PA11Y_EXIT=0; else PA11Y_EXIT=$?; fi
     echo "File-based axe analysis limited; prefer URL mode for full coverage." >&2
     ;;
   *) echo "Unknown mode: $MODE. Use 'url' or 'file'." >&2; exit 1 ;;
