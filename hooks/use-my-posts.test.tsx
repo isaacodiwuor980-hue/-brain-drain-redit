@@ -23,6 +23,7 @@ vi.mock("@/lib/db", () => ({
 import {
   deleteMyLocalPost,
   loadMyPosts,
+  LOCAL_POSTS_CHANGED_EVENT,
   resetMyPostsStoreForTests,
   useMyPosts,
   type UseMyPostsResult,
@@ -106,6 +107,31 @@ describe("on-device posts store", () => {
     finally {
       await act(async () => root.unmount());
       element.remove();
+    }
+  });
+
+  it("reloads newly added posts on remount and on LOCAL_POSTS_CHANGED_EVENT", async () => {
+    fakeDb.store("posts").set("first", post("first", OWNER, 1_700_000_000_000));
+    const firstMount = await mount(OWNER);
+    expect(latest?.posts.map((p) => p.id)).toEqual(["first"]);
+    await act(async () => firstMount.root.unmount());
+    firstMount.element.remove();
+
+    fakeDb.store("posts").set("second", post("second", OWNER, 1_800_000_000_000));
+    const secondMount = await mount(OWNER);
+    try {
+      expect(latest?.posts.map((p) => p.id)).toEqual(["second", "first"]);
+
+      fakeDb.store("posts").set("third", post("third", OWNER, 1_900_000_000_000));
+      await act(async () => {
+        window.dispatchEvent(new CustomEvent(LOCAL_POSTS_CHANGED_EVENT, {
+          detail: { ownerId: OWNER, action: "created", source: "use-social" },
+        }));
+      });
+      await vi.waitFor(() => expect(latest?.posts.map((p) => p.id)).toEqual(["third", "second", "first"]));
+    } finally {
+      await act(async () => secondMount.root.unmount());
+      secondMount.element.remove();
     }
   });
 });

@@ -121,4 +121,39 @@ describe("LibraryPage public vs device workspace routing", () => {
     expect(container.textContent).toContain("Device Brain Workspace");
     expect(container.textContent).toContain("device-dashboard:none");
   });
+
+  it("clears ?public=1 and enters Device Workspace on My Device Brains, Create New Brain, Sample Brains, and wizard event", async () => {
+    await renderLibrary("/library?public=1");
+    expect(container.textContent).toContain("Public brain library");
+
+    await act(async () => clickButton("My Device Brains"));
+    expect(container.textContent).toContain("Device Brain Workspace");
+    expect(window.location.search).not.toContain("public=1");
+
+    await act(async () => clickButton("Public Brain Library"));
+    await act(async () => clickButton("Create New Brain"));
+    expect(container.textContent).toContain("Device Brain Workspace");
+    expect(container.textContent).toContain("device-dashboard:wizard");
+    expect(window.location.search).not.toContain("public=1");
+
+    await act(async () => root.unmount());
+    container.remove();
+
+    await renderLibrary("/library?public=1");
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("bd:open-brain-wizard"));
+    });
+    expect(container.textContent).toContain("Device Brain Workspace");
+    expect(container.textContent).toContain("device-dashboard:wizard");
+    expect(window.location.search).not.toContain("public=1");
+
+    await act(async () => root.unmount());
+    container.remove();
+
+    await renderLibrary("/library?public=1");
+    await act(async () => clickButton("Sample Brains"));
+    expect(container.textContent).toContain("Device Brain Workspace");
+    expect(container.textContent).toContain("device-dashboard:samples");
+    expect(window.location.search).not.toContain("public=1");
+  });
 });

@@ -11,7 +11,8 @@ interface MyPostsState {
 }
 
 let state: MyPostsState = { ownerId: null, posts: [], isLoading: false };
-let activeLoadKey: string | null = null;
+let activeLoadOwner: string | null = null;
+let inFlightLoad: { ownerId: string; revision: number; promise: Promise<void> } | null = null;
 let storeRevision = 0;
 const listeners = new Set<() => void>();
 
@@ -34,24 +35,33 @@ async function loadOwned(ownerId: string): Promise<Post[]> {
     .sort((a, b) => b.createdAt - a.createdAt);
 }
 
-/** Concurrent readers for the same owner share one IndexedDB read. */
+/** Concurrent readers for the same owner share one in-flight IndexedDB read. */
 export async function loadMyPosts(ownerId: string, options: { force?: boolean } = {}): Promise<void> {
   if (!ownerId) return;
-  const key = ownerId;
-  if (!options.force && activeLoadKey === key) return;
-  activeLoadKey = key;
+  if (!options.force && inFlightLoad?.ownerId === ownerId) {
+    return inFlightLoad.promise;
+  }
+  activeLoadOwner = ownerId;
   const revision = ++storeRevision;
   const currentPosts = state.ownerId === ownerId ? state.posts : [];
   emit({ ownerId, posts: currentPosts, isLoading: true });
-  try {
-    const posts = await loadOwned(ownerId);
-    if (activeLoadKey !== key || storeRevision !== revision) return;
-    emit({ ownerId, posts, isLoading: false });
-  } catch (error) {
-    if (activeLoadKey !== key || storeRevision !== revision) return;
-    console.error("Your on-device posts could not be loaded:", error);
-    emit({ ownerId, posts: [], isLoading: false });
-  }
+  const run = (async () => {
+    try {
+      const posts = await loadOwned(ownerId);
+      if (activeLoadOwner !== ownerId || storeRevision !== revision) return;
+      emit({ ownerId, posts, isLoading: false });
+    } catch (error) {
+      if (activeLoadOwner !== ownerId || storeRevision !== revision) return;
+      console.error("Your on-device posts could not be loaded:", error);
+      emit({ ownerId, posts: [], isLoading: false });
+    } finally {
+      if (inFlightLoad?.revision === revision) {
+        inFlightLoad = null;
+      }
+    }
+  })();
+  inFlightLoad = { ownerId, revision, promise: run };
+  return run;
 }
 
 /** Delete only a post explicitly owned by the active account. */
@@ -67,11 +77,13 @@ export async function deleteMyLocalPost(ownerId: string, postId: string): Promis
   try {
     await idb.deleteStrict("posts", postId);
     if (typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent(LOCAL_POSTS_CHANGED_EVENT, { detail: { ownerId, postId } }));
+      window.dispatchEvent(new CustomEvent(LOCAL_POSTS_CHANGED_EVENT, {
+        detail: { ownerId, postId, action: "deleted", source: "use-my-posts" },
+      }));
     }
-    if (storeRevision !== revision || activeLoadKey !== ownerId) return;
+    if (storeRevision !== revision || activeLoadOwner !== ownerId) return;
   } catch (error) {
-    if (storeRevision === revision && activeLoadKey === ownerId) {
+    if (storeRevision === revision && activeLoadOwner === ownerId) {
       emit({ ownerId, posts: currentPosts, isLoading: false });
     }
     throw error;
@@ -80,7 +92,8 @@ export async function deleteMyLocalPost(ownerId: string, postId: string): Promis
 
 export function resetMyPostsStoreForTests(): void {
   state = { ownerId: null, posts: [], isLoading: false };
-  activeLoadKey = null;
+  activeLoadOwner = null;
+  inFlightLoad = null;
   storeRevision = 0;
   listeners.clear();
 }
@@ -97,6 +110,15 @@ export function useMyPosts(ownerId: string | null | undefined): UseMyPostsResult
   useEffect(() => {
     if (!ownerId) return;
     void loadMyPosts(ownerId);
+    if (typeof window === "undefined") return;
+    const onLocalPostsChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ ownerId?: string; source?: string }>).detail;
+      if (detail?.ownerId && detail.ownerId !== ownerId) return;
+      if (detail?.source === "use-my-posts") return;
+      void loadMyPosts(ownerId, { force: true });
+    };
+    window.addEventListener(LOCAL_POSTS_CHANGED_EVENT, onLocalPostsChanged);
+    return () => window.removeEventListener(LOCAL_POSTS_CHANGED_EVENT, onLocalPostsChanged);
   }, [ownerId]);
 
   const posts = snapshot.ownerId === ownerId ? snapshot.posts : [];

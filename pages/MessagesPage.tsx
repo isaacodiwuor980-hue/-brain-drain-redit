@@ -30,7 +30,7 @@ import {
 // an inline brain card instead of the raw markup. Messages remain plain
 // text; media attachments require a separate storage/rendering contract
 // and are intentionally disabled until that contract exists.
-const BRAIN_MARKUP_RE = /\[brain:([a-f0-9-]{36})\|([^\]]+)\]/g;
+const BRAIN_MARKUP_RE = /\[brain:([A-Za-z0-9_-]{1,120})\|([^\]]+)\]/g;
 const LEGACY_IMAGE_DATA_URL_RE = /data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=]+/gi;
 
 function sanitizeLegacyImageDataUrls(content: string): string {

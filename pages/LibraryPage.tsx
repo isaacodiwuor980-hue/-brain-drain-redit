@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import { format } from "date-fns";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -607,14 +607,25 @@ export function LibraryPage() {
   );
   const [pendingAction, setPendingAction] = useState<"wizard" | "interview" | "samples" | null>(null);
 
+  const leavePublicQueryParam = useCallback(() => {
+    const rawSearch = routeSearch || (typeof window !== "undefined" ? window.location.search : "");
+    const nextParams = new URLSearchParams(rawSearch.startsWith("?") ? rawSearch : `?${rawSearch}`);
+    if (!nextParams.has("public")) return;
+    nextParams.delete("public");
+    const nextSearch = nextParams.toString();
+    setLocation(nextSearch ? `/library?${nextSearch}` : "/library", { replace: true });
+  }, [routeSearch, setLocation]);
+
   useEffect(() => {
     const onOpenWizard = () => {
       setPendingAction("wizard");
       setWorkspaceOpen(true);
+      leavePublicQueryParam();
     };
     const onOpenInterview = () => {
       setPendingAction("interview");
       setWorkspaceOpen(true);
+      leavePublicQueryParam();
     };
     window.addEventListener("bd:open-brain-wizard", onOpenWizard);
     window.addEventListener("bd:open-expert-interview", onOpenInterview);
@@ -622,7 +633,7 @@ export function LibraryPage() {
       window.removeEventListener("bd:open-brain-wizard", onOpenWizard);
       window.removeEventListener("bd:open-expert-interview", onOpenInterview);
     };
-  }, []);
+  }, [leavePublicQueryParam]);
 
   const showDeviceWorkspace =
     !wantsPublicLibrary &&
@@ -655,6 +666,7 @@ export function LibraryPage() {
       onOpenDeviceWorkspace={(intent) => {
         setPendingAction(intentToAction(intent));
         setWorkspaceOpen(true);
+        leavePublicQueryParam();
       }}
     />
   );

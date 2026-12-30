@@ -2,6 +2,15 @@
 
 This checklist records verified repository work and remaining acceptance gates. A checked item means the change is present and its stated verification was completed; it does not imply that a separate connected-service or deployment gate has passed.
 
+## End-to-End Page & Hook Audit Bug Fixes and Lockfile Security Remediation — `arena/6d15e837-brain-drain-redit` (30 December 2026)
+
+- [x] **Library workspace routing (`pages/LibraryPage.tsx`, `pages/library-workspace-routing.test.tsx`)**: Added `leavePublicQueryParam()` to clear `?public=1` whenever switching back to the Device Workspace or opening the `bd:open-brain-wizard` creation modal so `?public=1` no longer traps users in Public Brain Library.
+- [x] **Non-UUID Brain attachments in DMs (`pages/MessagesPage.tsx`, `pages/messages-brain-attachments.test.tsx`)**: Expanded `BRAIN_MARKUP_RE` to parse non-UUID local/sample Brain IDs (`[brain:...|title]`) cleanly into interactive Brain attachment cards with safe title fallback.
+- [x] **Search "People" tab navigation & Personality prefetch (`pages/SearchPage.tsx`, `layout/AppShell.tsx`, `pages/personality-and-search-regression.test.tsx`)**: Switched `"View all"` under Search `"People"` results to `selectTab("people")` (preserving URL/tab state), and registered `"/personality-test"` in `routeChunkPrefetchers`.
+- [x] **Feed & My-Posts owner isolation, sync, and retry safety (`hooks/use-my-posts.{ts,test.tsx}`, `hooks/use-social.ts`, `hooks/use-social-post-owner.test.tsx`)**: Tracked `activeLoadOwner` and `revision`-keyed `inFlightLoad` inside `useMyPosts`, synced `LOCAL_POSTS_CHANGED_EVENT` across views, prevented optimistic cache resurrection/self-loop reloads, and aligned `useSocial` deletion & cache eviction with owner boundaries.
+- [x] **Personality Test guest clarity & `401` sign-in recovery (`pages/PersonalityTestPage.tsx`, `pages/personality-and-search-regression.test.tsx`)**: Replaced sync `setState`-in-effect with derived `existingState`, added upfront guest sign-in guidance/CTAs in `"intro"`, and surfaced an inline `401` `submitNeedsAuth` recovery card preserving answers across sign-in.
+- [x] **Lockfile & transitive security remediation (`package.json`, `package-lock.json`)**: Updated `minimatch` (`11.0.10 => 11.0.31`), `brace-expansion` (`5.0.12 => 5.1.6`), `@isaacs/nonrecursive-glob-match` (`1.1.0 => 1.1.14`), `ws` (`8.23.0 => 8.23.4`), and added `"glob": "^15.0.5"` (`14.0.7 => 15.0.20`, `path-scurry` `3.0.0 => 4.1.8`) under `package.json` `overrides`, clearing `npm run security:audit` (`0 vulnerabilities`).
+
 ## PR #164 Hardening Port, Profile Posts Parity, and Connected Posture Audit — `arena/6d15e837-brain-drain-redit` (29 December 2026)
 
 - [x] **First-login profile race fix & vote/Circle-settings defense-in-depth (from sibling `PR #164`, `api-server/src/routes/me{.http.test,}.ts`, `hooks/{use-comments.ts,comment-vote-disabled.test.tsx}`, `community/{CircleRootAdmin.tsx,circle-admin.interaction.test.tsx}`)**:

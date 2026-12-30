@@ -180,6 +180,7 @@ export function AppShell({ children }: AppShellProps) {
     "/notifications": () => import("@/pages/NotificationsPage"),
     "/profile": () => import("@/pages/ProfilePage"),
     "/settings": () => import("@/pages/SettingsPage"),
+    "/personality-test": () => import("@/pages/PersonalityTestPage"),
   };
   const prefetchRoute = (href: string) => {
     const loader = routeChunkPrefetchers[href];

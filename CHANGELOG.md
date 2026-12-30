@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### End-to-End Audit Fixes & Lockfile Security Updates — 2026-12-30
+
+- **Library Workspace `?public=1` Routing (`pages/LibraryPage.tsx`, `pages/library-workspace-routing.test.tsx`):** Cleared `?public=1` via `leavePublicQueryParam()` on Device Workspace switches and `bd:open-brain-wizard` actions.
+- **DM Brain Attachment Parsing (`pages/MessagesPage.tsx`, `pages/messages-brain-attachments.test.tsx`):** Widened `BRAIN_MARKUP_RE` to support non-UUID Brain IDs (`[brain:...|title]`).
+- **Search People Navigation & Route Prefetch (`pages/SearchPage.tsx`, `layout/AppShell.tsx`):** Wired Search People `"View all"` through `selectTab("people")` and registered `"/personality-test"` in `routeChunkPrefetchers`.
+- **`useMyPosts` / `useSocial` Owner & Optimistic Sync (`hooks/use-my-posts.{ts,test.tsx}`, `hooks/use-social.ts`, `hooks/use-social-post-owner.test.tsx`):** Added `activeLoadOwner` + `revision`-keyed `inFlightLoad`, cross-view `LOCAL_POSTS_CHANGED_EVENT` handling, and optimistic `postId` eviction / self-loop guards.
+- **Personality Test Guest Guidance & `401` Recovery (`pages/PersonalityTestPage.tsx`, `pages/personality-and-search-regression.test.tsx`):** Converted existing result loading to derived `existingState`, added guest sign-in CTAs in `"intro"`, and added an inline `submitNeedsAuth` recovery card on `401` submit failures.
+- **npm Advisory Fixes (`package.json`, `package-lock.json`):** Updated `minimatch`, `brace-expansion`, `@isaacs/nonrecursive-glob-match`, and `ws`, and added `"glob": "^15.0.5"` (`15.0.20`) under `package.json` `overrides` to restore `npm run security:audit` to `0` vulnerabilities.
+
 ### PR #164 Concurrency/Security Hardening Port & Profile Posts Parity — 2026-12-29
 
 - **First-Login Profile Race & Vote/Circle Settings Guards (`api-server/src/routes/me{.http.test,}.ts`, `hooks/{use-comments.ts,comment-vote-disabled.test.tsx}`, `community/{CircleRootAdmin.tsx,circle-admin.interaction.test.tsx}`):** Ported PR #164's plain-insert + duplicate-readback fix in `getOrCreateProfile` (preventing concurrent first-login overwrites), added inner `votingAvailable()` guards inside `useComments` `onMutate`/`mutationFn` boundaries, and added `isShared && !canManageSettings` capability checks and disabled button states across Circle settings saves.

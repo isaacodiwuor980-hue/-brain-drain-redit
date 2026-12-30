@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Brain, CheckCircle2, ArrowLeft, Loader2, RotateCcw } from "lucide-react";
+import { useAuth } from "@/components/auth/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { personalityApi, type Bfi10Responses, type PersonalityResult } from "@/lib/api/community";
 import { ApiError } from "@/lib/api-client";
@@ -73,34 +74,45 @@ type Phase = "intro" | "test" | "submitting" | "result";
 export default function PersonalityTestPage() {
   const { toast } = useToast();
   const [, setLocation] = useLocation();
+  const auth = useAuth();
+  const isGuest = Boolean(auth?.isGuest);
 
   const [phase, setPhase] = useState<Phase>("intro");
   const [currentIndex, setCurrentIndex] = useState(0);
   const [responses, setResponses] = useState<Partial<Bfi10Responses>>({});
   const responsesRef = useRef<Partial<Bfi10Responses>>({});
   const [result, setResult] = useState<PersonalityResult | null>(null);
-  const [existingResult, setExistingResult] = useState<PersonalityResult | null>(null);
-  const [loadingExisting, setLoadingExisting] = useState(true);
+  const [existingState, setExistingState] = useState<{
+    guest: boolean;
+    loading: boolean;
+    result: PersonalityResult | null;
+  }>(() => ({ guest: isGuest, loading: !isGuest, result: null }));
+  const [submitNeedsAuth, setSubmitNeedsAuth] = useState(false);
 
-  // Load any existing result on mount.
+  const loadingExisting = isGuest ? false : (existingState.guest ? true : existingState.loading);
+  const existingResult = isGuest ? null : existingState.result;
+
+  // Load any existing result on mount (skip guaranteed-401 fetch for guest sessions).
   useEffect(() => {
+    if (isGuest) return;
     let cancelled = false;
     (async () => {
       try {
         const r = await personalityApi.get();
         if (cancelled) return;
-        setExistingResult(r);
+        setExistingState({ guest: false, loading: false, result: r });
       } catch (err) {
         // 401 etc. — just leave existingResult null.
         if (err instanceof ApiError && err.status !== 401) {
           // network or 5xx — quietly ignore; user can still take the test.
         }
-      } finally {
-        if (!cancelled) setLoadingExisting(false);
+        if (!cancelled) {
+          setExistingState((prev) => ({ guest: false, loading: false, result: prev.result }));
+        }
       }
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [isGuest]);
 
   // B7: auto-advance timer ref — cleared before re-arming and on unmount, so
   // a fast double-tap can't stack two timers (double-advance bug) and an
@@ -142,6 +154,7 @@ export default function PersonalityTestPage() {
       return;
     }
 
+    setSubmitNeedsAuth(false);
     setPhase("submitting");
     try {
       const r = await personalityApi.submit(finalResponses as Bfi10Responses);
@@ -159,7 +172,7 @@ export default function PersonalityTestPage() {
         createdAt: new Date().toISOString(),
       };
       setResult(resolvedResult);
-      setExistingResult(resolvedResult);
+      setExistingState({ guest: false, loading: false, result: resolvedResult });
       setPhase("result");
       triggerHaptic?.("success");
       toast({
@@ -168,8 +181,10 @@ export default function PersonalityTestPage() {
       });
     } catch (err) {
       setPhase("test");
+      const isUnauthorized = err instanceof ApiError && err.status === 401;
+      if (isUnauthorized) setSubmitNeedsAuth(true);
       const msg = err instanceof ApiError
-        ? (err.status === 401 ? "Please sign in to save your results." : `Server error (${err.status}).`)
+        ? (isUnauthorized ? "Please sign in to save your results." : `Server error (${err.status}).`)
         : "Network error. Please try again.";
       toast({ title: "Could not save", description: msg, variant: "destructive" });
     }
@@ -184,6 +199,7 @@ export default function PersonalityTestPage() {
     setResponses({});
     setCurrentIndex(0);
     setResult(null);
+    setSubmitNeedsAuth(false);
     setPhase("intro");
   };
 
@@ -224,6 +240,17 @@ export default function PersonalityTestPage() {
               Your responses are scored and stored server-side. You can retake
               the test at any time; only your most recent result is used.
             </p>
+            {isGuest && (
+              <div
+                role="status"
+                className="mt-4 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-foreground space-y-1"
+              >
+                <div className="font-semibold">Sign in required to save results</div>
+                <p className="text-muted-foreground">
+                  You&apos;re currently browsing as a guest on this device. Sign in or create an account before starting so your answers can be scored and saved.
+                </p>
+              </div>
+            )}
             {existingResult && (
               <div className="mt-4 p-3 rounded-md bg-muted text-xs space-y-1">
                 <div className="font-medium">Last result ({new Date(existingResult.createdAt).toLocaleDateString()}):</div>
@@ -239,13 +266,48 @@ export default function PersonalityTestPage() {
           </CardContent>
         </Card>
 
-        <Button
-          className="w-full"
-          size="lg"
-          onClick={() => { setPhase("test"); setCurrentIndex(0); }}
-        >
-          {existingResult ? "Retake test" : "Start test"}
-        </Button>
+        {isGuest ? (
+          <div className="flex flex-col sm:flex-row gap-2">
+            {auth?.openSignIn && (
+              <Button
+                className="flex-1"
+                size="lg"
+                onClick={() => auth.openSignIn?.()}
+              >
+                Sign in to start test
+              </Button>
+            )}
+            {auth?.openSignUp && (
+              <Button
+                variant="outline"
+                className="flex-1"
+                size="lg"
+                onClick={() => auth.openSignUp?.()}
+              >
+                Create account
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              size="lg"
+              onClick={() => setLocation("/")}
+            >
+              Back to Home Feed
+            </Button>
+          </div>
+        ) : (
+          <Button
+            className="w-full"
+            size="lg"
+            onClick={() => {
+              setSubmitNeedsAuth(false);
+              setPhase("test");
+              setCurrentIndex(0);
+            }}
+          >
+            {existingResult ? "Retake test" : "Start test"}
+          </Button>
+        )}
       </div>
     );
   }
@@ -273,6 +335,29 @@ export default function PersonalityTestPage() {
         </div>
 
         <Progress value={progress} className="h-1" />
+
+        {submitNeedsAuth && (
+          <Card role="alert" className="border-destructive/40 bg-destructive/5">
+            <CardContent className="p-4 flex flex-wrap items-center justify-between gap-3 text-sm">
+              <span>Your session ended before saving. Sign in to submit your answers.</span>
+              <div className="flex items-center gap-2">
+                {auth?.openSignIn && (
+                  <Button size="sm" onClick={() => auth.openSignIn?.()}>
+                    Sign in
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={phase === "submitting"}
+                  onClick={() => void handleSubmit(responsesRef.current)}
+                >
+                  Retry submit
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        )}
 
         <Card className={cn("transition-all", phase === "submitting" && "opacity-60")}>
           <CardContent className="p-6 space-y-6">

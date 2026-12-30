@@ -250,4 +250,19 @@ describe("post sending on account change",()=>{
     expect(m.create).toHaveBeenCalledWith({id:"p"},"token-a");
     expect(m.putStrict).toHaveBeenCalledWith("posts",expect.objectContaining({id:"p",localOwnerId:"a",localOnly:false}));
   });
+
+  it("dispatches LOCAL_POSTS_CHANGED_EVENT when a post is saved locally",async()=>{
+    m.session.mockResolvedValue({uid:"a",token:"token-a"});
+    const events: Array<{ownerId?:string;action?:string;source?:string}> = [];
+    const listener = (e: Event) => {
+      events.push((e as CustomEvent<{ownerId?:string;action?:string;source?:string}>).detail);
+    };
+    window.addEventListener("bd:local-posts-changed", listener);
+    try {
+      await act(async()=>{await api.addPost(post);});
+      expect(events).toContainEqual({ownerId:"a",action:"created",source:"use-social"});
+    } finally {
+      window.removeEventListener("bd:local-posts-changed", listener);
+    }
+  });
 });
