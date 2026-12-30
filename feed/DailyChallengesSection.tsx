@@ -503,7 +503,7 @@ export function DailyChallengesSection() {
                       <Button
                         size="sm"
                         onClick={() => handleStartChallenge(challenge)}
-                        className="rounded-full text-xs h-7 px-3.5 bg-amber-500 hover:bg-amber-600 text-white font-semibold gap-1"
+                        className="rounded-full text-xs h-7 px-3.5 bg-amber-700 hover:bg-amber-800 text-white font-semibold gap-1"
                       >
                         <span>Start Challenge</span>
                         <ChevronRight className="w-3.5 h-3.5" />
@@ -575,7 +575,7 @@ export function DailyChallengesSection() {
                     isSubmitting
                   }
                   onClick={handleNextOrSubmit}
-                  className="rounded-full text-xs font-semibold px-5 h-8 bg-amber-500 hover:bg-amber-600 text-white"
+                  className="rounded-full text-xs font-semibold px-5 h-8 bg-amber-700 hover:bg-amber-800 text-white"
                 >
                   {currentScenarioIndex < activeChallenge.scenarios.length - 1
                     ? "Next Question"
