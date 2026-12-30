@@ -411,8 +411,8 @@ async function fetchHandshakeStates(
       select: "user_low_id,user_high_id,initiated_by,status",
       filters: {
         or:
-          `(and(user_low_id.eq.${callerId},user_high_id${inPart}),` +
-          `and(user_high_id.eq.${callerId},user_low_id${inPart}))`,
+          `(and(user_low_id.eq.${callerId},user_high_id.${inPart}),` +
+          `and(user_high_id.eq.${callerId},user_low_id.${inPart}))`,
       },
       limit: candidateIds.length,
     });

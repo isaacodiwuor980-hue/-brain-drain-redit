@@ -488,6 +488,13 @@ describe("GET /matches/daily — handshake state", () => {
     expect(handshakeRead).toBeTruthy();
     expect(handshakeRead![1].filters.or).toContain(`user_low_id.eq.${me}`);
     expect(handshakeRead![1].filters.or).toContain(`user_high_id.eq.${me}`);
+    // Regression: a missing "." before the "in.(...)" operator (e.g.
+    // `user_high_idin.(...)`) is invalid PostgREST filter grammar and was
+    // silently swallowed by the catch below in production, making every
+    // handshake state read fail and every match show "none". Mocking the
+    // Supabase client (as this suite does) never parses the wire string, so
+    // only an exact-syntax assertion here catches that class of bug.
+    expect(handshakeRead![1].filters.or).toMatch(/^\(and\(user_low_id\.eq\.[^,]+,user_high_id\.in\.\([^)]+\)\),and\(user_high_id\.eq\.[^,]+,user_low_id\.in\.\([^)]+\)\)\)$/);
     // Trust never serializes — handshake state only.
     expect(JSON.stringify(payload)).not.toContain("trust_score");
   });
