@@ -47,6 +47,7 @@ import { FollowingList } from "@/feed/FollowingList";
 import { DisplayPreferencesCard } from "@/components/ui/display-preferences-card";
 import { MyLabels } from "@/profile/MyLabels";
 import { ModerationPanel } from "@/profile/ModerationPanel";
+import { BlockedAccountsCard } from "@/profile/BlockedAccountsCard";
 import { DiagnosticsCard } from "@/components/ui/diagnostics-card";
 
 interface SavedSettings {
@@ -623,6 +624,7 @@ export function SettingsPage() {
 
           <MyLabels />
           <ModerationPanel />
+          {env.features.userBlocks && env.apiEnabled && user && <BlockedAccountsCard ownerId={user.uid ?? user.id} />}
 
           <Separator />
 
