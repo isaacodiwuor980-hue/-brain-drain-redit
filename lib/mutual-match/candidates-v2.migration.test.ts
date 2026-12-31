@@ -17,7 +17,7 @@ test("two-way candidates survive the pool limit ahead of newer one-way ones", as
       ('${id(3)}', '{maths}', '{}', now()),
       ('${id(4)}', '{design}', '{}', now());
   `);
-  await db.exec(readFileSync(new URL("../../supabase/migrations/20261225120000_mutual_match_candidates_v2.sql", import.meta.url), "utf8"));
+  await db.exec(readFileSync(new URL("../../supabase/migrations/20261228111211_mutual_match_candidates_v2.sql", import.meta.url), "utf8"));
   const run = async (limit: number) => (await db.query<{ v: string }>(
     "SELECT public.mutual_match_candidates_v2($1,$2,$3,'{}','{}',$4) v",
     [id(1), tagVariants(["farming"]), tagVariants(["math_help"]), limit],

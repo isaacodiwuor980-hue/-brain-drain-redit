@@ -14,7 +14,7 @@ const MIGRATIONS = [
   "supabase/migrations/20261227091000_personality_results_v1.sql",
   "supabase/migrations/20261227092000_post_reports_v1.sql",
   "supabase/migrations/20261227093000_xp_awarded_by_database_v1.sql",
-  "supabase/migrations/20261227094000_handshake_trust_limits_v1.sql",
+  "supabase/migrations/20261228111229_handshake_trust_limits_v1.sql",
   "supabase/migrations/20261227095000_messaging_respects_blocks_v1.sql",
 ];
 

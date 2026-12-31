@@ -37,13 +37,23 @@ const BLOCKER = "00000000-0000-4000-8000-000000000003";
 const STRANGER = "00000000-0000-4000-8000-000000000004";
 const RACER_A = "00000000-0000-4000-8000-000000000005";
 const RACER_B = "00000000-0000-4000-8000-000000000006";
+const LIMIT_USER = "00000000-0000-4000-8000-000000000007";
+const LIMIT_PARTNER_A = "00000000-0000-4000-8000-000000000008";
+const LIMIT_PARTNER_B = "00000000-0000-4000-8000-000000000009";
+const LIMIT_PARTNER_C = "00000000-0000-4000-8000-00000000000a";
+const NEW_USER = "00000000-0000-4000-8000-00000000000b";
+const NEW_PARTNER = "00000000-0000-4000-8000-00000000000c";
 
 const MIGRATIONS = [
   "supabase/migrations/20261218120000_mutual_match_profile_fields_v1.sql",
   "supabase/migrations/20261218130000_mutual_match_signals_v1.sql",
   "supabase/migrations/20261218140000_mutual_match_handshakes_v1.sql",
   "supabase/migrations/20261218150000_mutual_match_explicit_opt_in_v1.sql",
-  "supabase/migrations/20261227094000_handshake_trust_limits_v1.sql",
+  "supabase/migrations/20261228111211_mutual_match_candidates_v2.sql",
+  "supabase/migrations/20261228111229_handshake_trust_limits_v1.sql",
+  "supabase/proposals/20261229100000_handshake_trust_limits_concurrency_v1.sql",
+  "supabase/proposals/20261229110000_mutual_match_privacy_independence_v1.sql",
+  "supabase/proposals/20261229120000_mutual_match_atomic_signal_writes_v1.sql",
 ];
 
 async function asService<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -134,17 +144,18 @@ async function setup(): Promise<void> {
   `);
   await pool.query(
     "INSERT INTO auth.users(id) SELECT unnest($1::uuid[])",
-    [[CALLER, NEIGHBOR, BLOCKER, STRANGER, RACER_A, RACER_B]],
+    [[CALLER, NEIGHBOR, BLOCKER, STRANGER, RACER_A, RACER_B, LIMIT_USER, LIMIT_PARTNER_A, LIMIT_PARTNER_B, LIMIT_PARTNER_C, NEW_USER, NEW_PARTNER]],
   );
   await pool.query(
-    "INSERT INTO public.profiles(id, username, created_at) SELECT id, 'handshake-' || replace(id::text, '-', ''), now() - interval '90 days' FROM auth.users",
+    "INSERT INTO public.profiles(id, username) SELECT id, 'handshake-' || replace(id::text, '-', '') FROM auth.users",
   );
+  await pool.query("UPDATE public.profiles SET created_at = now() - interval '31 days'");
   for (const migration of MIGRATIONS) {
     await pool.query(await readFile(migration, "utf8"));
   }
   assert.equal(await handshake(CALLER, NEIGHBOR), "not_available", "non-opted-in users must stay unavailable");
   await asService(async (client) => {
-    for (const userId of [CALLER, NEIGHBOR, BLOCKER, STRANGER, RACER_A, RACER_B]) {
+    for (const userId of [CALLER, NEIGHBOR, BLOCKER, STRANGER, RACER_A, RACER_B, LIMIT_USER, LIMIT_PARTNER_A, LIMIT_PARTNER_B, LIMIT_PARTNER_C, NEW_USER, NEW_PARTNER]) {
       const ok = await client.query<{ changed: boolean }>(
         "SELECT public.set_mutual_match_opt_in_v1($1::uuid, true) AS changed",
         [userId],
@@ -225,6 +236,118 @@ async function testConcurrentConfirmIsExactlyOnce(): Promise<void> {
   assert.equal(await trust(RACER_B), 0.55, "concurrent confirms must bump exactly once");
 }
 
+async function testCandidateV2AndDiscoverability(): Promise<void> {
+  await asService(async (client) => {
+    await client.query(
+      `UPDATE public.profiles
+          SET offers_tags = ARRAY['design'], needs_tags = ARRAY['research']
+        WHERE id = $1`,
+      [NEIGHBOR],
+    );
+    await client.query(
+      `UPDATE public.profiles
+          SET offers_tags = ARRAY['research'], needs_tags = ARRAY['design']
+        WHERE id = $1`,
+      [CALLER],
+    );
+    const matched = await client.query<{ candidate: string }>(
+      `SELECT public.mutual_match_candidates_v2(
+         $1::uuid, ARRAY['research']::text[], ARRAY['design']::text[],
+         ARRAY[]::text[], ARRAY[]::text[], 10
+       ) AS candidate`,
+      [CALLER],
+    );
+    assert.ok(matched.rows.some((row) => row.candidate === NEIGHBOR));
+    await client.query("UPDATE public.profiles SET is_discoverable = false WHERE id = $1", [NEIGHBOR]);
+    const hidden = await client.query<{ candidate: string }>(
+      `SELECT public.mutual_match_candidates_v2(
+         $1::uuid, ARRAY['research']::text[], ARRAY['design']::text[],
+         ARRAY[]::text[], ARRAY[]::text[], 10
+       ) AS candidate`,
+      [CALLER],
+    );
+    assert.ok(hidden.rows.some((row) => row.candidate === NEIGHBOR), "public people-search opt-out must not hide mutual-match candidates");
+    await client.query("UPDATE public.profiles SET is_discoverable = true WHERE id = $1", [NEIGHBOR]);
+  });
+}
+
+async function testAccountAgeAndConcurrentRollingTrustLimit(): Promise<void> {
+  await pool.query(
+    `UPDATE public.profiles
+        SET created_at = now() - interval '29 days', trust_score = 0.50, is_discoverable = false
+      WHERE id IN ($1, $2)`,
+    [NEW_USER, NEW_PARTNER],
+  );
+  assert.equal(await handshake(NEW_USER, NEW_PARTNER), "initiated");
+  assert.equal(await handshake(NEW_PARTNER, NEW_USER), "confirmed");
+  assert.equal(await trust(NEW_USER), 0.5, "accounts younger than 30 days must not gain trust");
+  assert.equal(await trust(NEW_PARTNER), 0.5, "accounts younger than 30 days must not gain trust");
+
+  await pool.query(
+    `UPDATE public.profiles
+        SET created_at = now() - interval '31 days', trust_score = 0.50
+      WHERE id IN ($1, $2, $3, $4)`,
+    [LIMIT_USER, LIMIT_PARTNER_A, LIMIT_PARTNER_B, LIMIT_PARTNER_C],
+  );
+  const partners = [LIMIT_PARTNER_A, LIMIT_PARTNER_B, LIMIT_PARTNER_C];
+  for (const partner of partners) {
+    assert.equal(await handshake(LIMIT_USER, partner), "initiated");
+  }
+  const results = await Promise.all(partners.map((partner) => handshake(partner, LIMIT_USER)));
+  assert.deepEqual(results.sort(), ["confirmed", "confirmed", "confirmed"]);
+  assert.equal(await trust(LIMIT_USER), 0.6, "concurrent confirmations must not exceed two weekly trust bumps");
+  for (const partner of partners) {
+    assert.equal(await trust(partner), 0.55, "each partner has only one eligible confirmation");
+  }
+}
+
+async function testAtomicSignalConsentRace(): Promise<void> {
+  await asService(async (client) => {
+    await client.query(
+      `UPDATE public.profiles
+          SET mutual_match_opt_in = true,
+              comm_vector = NULL,
+              hourly_activity = array_fill(0, ARRAY[24]),
+              h3_res8 = NULL,
+              h3_res6 = NULL
+        WHERE id = $1`,
+      [NEW_USER],
+    );
+  });
+
+  await Promise.all([
+    asService(async (client) => client.query(
+      "SELECT public.record_mutual_match_comm_vector_v1($1::uuid, $2::real[], 0.2)",
+      [NEW_USER, [0.1, 0.2, 0.3, 0.4]],
+    )),
+    asService(async (client) => client.query(
+      "SELECT public.set_mutual_match_h3_cells_v1($1::uuid, $2::text, $3::text)",
+      [NEW_USER, "887a6e42ddfffff", "867f0000fffffff"],
+    )),
+    asService(async (client) => client.query(
+      "SELECT public.set_mutual_match_opt_in_v1($1::uuid, false)",
+      [NEW_USER],
+    )),
+  ]);
+
+  const result = await pool.query<{
+    mutual_match_opt_in: boolean;
+    comm_vector: number[] | null;
+    hourly_activity: number[];
+    h3_res8: string | null;
+    h3_res6: string | null;
+  }>(
+    `SELECT mutual_match_opt_in, comm_vector, hourly_activity, h3_res8, h3_res6
+       FROM public.profiles WHERE id = $1`,
+    [NEW_USER],
+  );
+  assert.equal(result.rows[0].mutual_match_opt_in, false);
+  assert.equal(result.rows[0].comm_vector, null, "opt-out must win any in-flight EMA write");
+  assert.deepEqual(result.rows[0].hourly_activity, Array(24).fill(0));
+  assert.equal(result.rows[0].h3_res8, null, "opt-out must win any in-flight location write");
+  assert.equal(result.rows[0].h3_res6, null);
+}
+
 async function testLeastPrivilegeAndDefaultOff(): Promise<void> {
   const privileges = await pool.query<{
     anonExecute: boolean;
@@ -233,6 +356,15 @@ async function testLeastPrivilegeAndDefaultOff(): Promise<void> {
     anonOptInExecute: boolean;
     authenticatedOptInExecute: boolean;
     serviceOptInExecute: boolean;
+    anonCandidateExecute: boolean;
+    authenticatedCandidateExecute: boolean;
+    serviceCandidateExecute: boolean;
+    anonSignalExecute: boolean;
+    authenticatedSignalExecute: boolean;
+    serviceSignalExecute: boolean;
+    anonLocationExecute: boolean;
+    authenticatedLocationExecute: boolean;
+    serviceLocationExecute: boolean;
     browserTable: boolean;
     serviceTable: boolean;
     browserTagColumn: boolean;
@@ -247,6 +379,15 @@ async function testLeastPrivilegeAndDefaultOff(): Promise<void> {
       has_function_privilege('anon', 'public.set_mutual_match_opt_in_v1(uuid, boolean)', 'EXECUTE') AS "anonOptInExecute",
       has_function_privilege('authenticated', 'public.set_mutual_match_opt_in_v1(uuid, boolean)', 'EXECUTE') AS "authenticatedOptInExecute",
       has_function_privilege('service_role', 'public.set_mutual_match_opt_in_v1(uuid, boolean)', 'EXECUTE') AS "serviceOptInExecute",
+      has_function_privilege('anon', 'public.mutual_match_candidates_v2(uuid, text[], text[], text[], text[], integer)', 'EXECUTE') AS "anonCandidateExecute",
+      has_function_privilege('authenticated', 'public.mutual_match_candidates_v2(uuid, text[], text[], text[], text[], integer)', 'EXECUTE') AS "authenticatedCandidateExecute",
+      has_function_privilege('service_role', 'public.mutual_match_candidates_v2(uuid, text[], text[], text[], text[], integer)', 'EXECUTE') AS "serviceCandidateExecute",
+      has_function_privilege('anon', 'public.record_mutual_match_comm_vector_v1(uuid, real[], double precision)', 'EXECUTE') AS "anonSignalExecute",
+      has_function_privilege('authenticated', 'public.record_mutual_match_comm_vector_v1(uuid, real[], double precision)', 'EXECUTE') AS "authenticatedSignalExecute",
+      has_function_privilege('service_role', 'public.record_mutual_match_comm_vector_v1(uuid, real[], double precision)', 'EXECUTE') AS "serviceSignalExecute",
+      has_function_privilege('anon', 'public.set_mutual_match_h3_cells_v1(uuid, text, text)', 'EXECUTE') AS "anonLocationExecute",
+      has_function_privilege('authenticated', 'public.set_mutual_match_h3_cells_v1(uuid, text, text)', 'EXECUTE') AS "authenticatedLocationExecute",
+      has_function_privilege('service_role', 'public.set_mutual_match_h3_cells_v1(uuid, text, text)', 'EXECUTE') AS "serviceLocationExecute",
       has_table_privilege('authenticated', 'public.mutual_handshakes', 'SELECT') AS "browserTable",
       has_table_privilege('service_role', 'public.mutual_handshakes', 'UPDATE') AS "serviceTable",
       has_column_privilege('anon', 'public.profiles', 'offers_tags', 'SELECT') AS "browserTagColumn",
@@ -262,6 +403,15 @@ async function testLeastPrivilegeAndDefaultOff(): Promise<void> {
   assert.equal(row.anonOptInExecute, false, "anon must not execute the opt-in RPC");
   assert.equal(row.authenticatedOptInExecute, false, "authenticated must not execute the opt-in RPC");
   assert.equal(row.serviceOptInExecute, true, "service_role must execute the opt-in RPC");
+  assert.equal(row.anonCandidateExecute, false, "anon must not execute candidate RPC");
+  assert.equal(row.authenticatedCandidateExecute, false, "authenticated must not execute candidate RPC");
+  assert.equal(row.serviceCandidateExecute, true, "service_role must execute candidate RPC");
+  assert.equal(row.anonSignalExecute, false, "anon must not execute signal RPC");
+  assert.equal(row.authenticatedSignalExecute, false, "authenticated must not execute signal RPC");
+  assert.equal(row.serviceSignalExecute, true, "service_role must execute signal RPC");
+  assert.equal(row.anonLocationExecute, false, "anon must not execute location RPC");
+  assert.equal(row.authenticatedLocationExecute, false, "authenticated must not execute location RPC");
+  assert.equal(row.serviceLocationExecute, true, "service_role must execute location RPC");
   assert.equal(row.browserTable, false, "browser roles must not read handshake rows");
   assert.equal(row.serviceTable, true, "service_role must manage handshake rows");
   assert.equal(row.browserTagColumn, false, "browser roles must not read tag columns directly");
@@ -275,6 +425,9 @@ async function main(): Promise<void> {
     await setup();
     await testHandshakeLifecycle();
     await testConcurrentConfirmIsExactlyOnce();
+    await testCandidateV2AndDiscoverability();
+    await testAccountAgeAndConcurrentRollingTrustLimit();
+    await testAtomicSignalConsentRace();
     await testLeastPrivilegeAndDefaultOff();
     process.stdout.write(
       "PASS: PostgreSQL 17 mutual-match handshake lifecycle, concurrent exactly-once trust, blocks, cap, ACLs and default-off gate.\n",

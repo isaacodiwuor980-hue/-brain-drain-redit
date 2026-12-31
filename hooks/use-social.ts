@@ -92,10 +92,16 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
   useEffect(() => {
     if (typeof window === "undefined") return;
     const onLocalPostsChanged = (event: Event) => {
-      const detail = (event as CustomEvent<{ ownerId?: string; postId?: string }>).detail;
+      const detail = (event as CustomEvent<{
+        ownerId?: string;
+        postId?: string;
+        action?: "created" | "updated" | "deleted";
+        source?: string;
+      }>).detail;
       if (detail?.ownerId && ownerId && detail.ownerId !== ownerId) return;
+      if (detail?.source === "use-social") return;
       const targetKey = ownerId ?? "signed-out";
-      if (detail?.postId) {
+      if (detail?.postId && detail.action !== "created" && detail.action !== "updated") {
         const queries = queryClient.getQueriesData<InfiniteData<FeedPage>>({ queryKey: ["posts", targetKey] });
         for (const [key] of queries) {
           queryClient.setQueryData<InfiniteData<FeedPage>>(key, (old) => {
@@ -260,6 +266,13 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
       // remain local and visible only in the owner's local feed.
       const ownedPost = { ...post, localOwnerId: ownerId, localOnly: true };
       await idb.putStrict("posts", ownedPost);
+      const notifyLocalPostsChanged = () => {
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent(LOCAL_POSTS_CHANGED_EVENT, {
+            detail: { ownerId, action: "created", source: "use-social" },
+          }));
+        }
+      };
       void trackEvent("post_created", {
         postId: post.id,
         topicId: post.topicId,
@@ -270,107 +283,111 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
         contentLength: post.content.length,
       }).catch(() => undefined);
 
-      if (!env.apiEnabled) {
-        return { status: "saved-locally", postId: post.id, reason: "local-only-build", reviewQueued: false };
-      }
-
-      const holdPostForReview = (userId: string): boolean =>
-        queueOfflineAction("create_post", { postId: post.id }, userId);
-
-      // A guest identity is intentionally device-local and has no Supabase
-      // UUID to authorize a shared post.
-      if (ownerId.startsWith("guest-") || post.userId.startsWith("guest-") || post.userId === "me") {
-        return { status: "saved-locally", postId: post.id, reason: "guest-session", reviewQueued: false };
-      }
-
-      const session = await getAuthSession().catch(() => null);
-      if (!session) {
-        const reviewQueued = holdPostForReview(ownerId);
-        return { status: "needs-review", postId: post.id, reason: "identity-unavailable", reviewQueued };
-      }
-      if (session.uid !== ownerId || session.uid !== post.userId) {
-        return { status: "needs-review", postId: post.id, reason: "identity-changed", reviewQueued: false };
-      }
-
-      if (!env.features.sharedPosts) {
-        const reviewQueued = holdPostForReview(session.uid);
-        return { status: "saved-locally", postId: post.id, reason: "shared-posts-disabled", reviewQueued };
-      }
-
-      // A plain text post into a shared Circle is something the server can
-      // store: it sends circleId and the database checks membership.
-      const sharedCirclePost =
-        env.features.sharedCommunities && post.audience === "circle" && Boolean(post.communityId);
-
-      // Never silently drop fields that the current server contract cannot
-      // represent. Extend the API and database contract before enabling these.
-      if ((post.mediaUrls?.length ?? 0) > 0 || post.postType === "note" ||
-          post.postType === "answer" || (post.noteAttachments?.length ?? 0) > 0 ||
-          post.depositType || post.depositFields || post.provenance || post.title ||
-          post.questionDetails || post.answeredPostId || post.answeredQuestionTitle ||
-          post.answeredQuestionAuthor || (!sharedCirclePost && (post.communityId || post.communityName)) ||
-          post.roomId || post.event?.communityId || post.event?.communityName ||
-          (post.editPolicy && post.editPolicy !== "me-only")) {
-        const reviewQueued = holdPostForReview(session.uid);
-        return { status: "saved-locally", postId: post.id, reason: "unsupported-content", reviewQueued };
-      }
-
-      if (!session.token) {
-        const reviewQueued = holdPostForReview(session.uid);
-        return { status: "needs-review", postId: post.id, reason: "identity-unavailable", reviewQueued };
-      }
-      if (onlineStatus === "offline" || (typeof navigator !== "undefined" && navigator.onLine === false)) {
-        const reviewQueued = holdPostForReview(session.uid);
-        return { status: "saved-locally", postId: post.id, reason: "offline", reviewQueued };
-      }
-
-      const active = await getAuthSession().catch(() => null);
-      if (!active) {
-        const reviewQueued = holdPostForReview(session.uid);
-        return { status: "needs-review", postId: post.id, reason: "identity-unavailable", reviewQueued };
-      }
-      if (!maySendPostAs(post.userId, active) || active.uid !== session.uid) {
-        return { status: "needs-review", postId: post.id, reason: "identity-changed", reviewQueued: false };
-      }
-      if (typeof navigator !== "undefined" && navigator.onLine === false) {
-        const reviewQueued = holdPostForReview(session.uid);
-        return { status: "saved-locally", postId: post.id, reason: "offline", reviewQueued };
-      }
-
       try {
-        const saved = await createPostApi(toCreatePostInput(post), active.token);
-        if (!saved?.post || saved.post.id !== post.id) {
+        if (!env.apiEnabled) {
+          return { status: "saved-locally", postId: post.id, reason: "local-only-build", reviewQueued: false };
+        }
+
+        const holdPostForReview = (userId: string): boolean =>
+          queueOfflineAction("create_post", { postId: post.id }, userId);
+
+        // A guest identity is intentionally device-local and has no Supabase
+        // UUID to authorize a shared post.
+        if (ownerId.startsWith("guest-") || post.userId.startsWith("guest-") || post.userId === "me") {
+          return { status: "saved-locally", postId: post.id, reason: "guest-session", reviewQueued: false };
+        }
+
+        const session = await getAuthSession().catch(() => null);
+        if (!session) {
+          const reviewQueued = holdPostForReview(ownerId);
+          return { status: "needs-review", postId: post.id, reason: "identity-unavailable", reviewQueued };
+        }
+        if (session.uid !== ownerId || session.uid !== post.userId) {
+          return { status: "needs-review", postId: post.id, reason: "identity-changed", reviewQueued: false };
+        }
+
+        if (!env.features.sharedPosts) {
           const reviewQueued = holdPostForReview(session.uid);
-          toast({
-            title: "Post not published",
-            description: "The server did not confirm this post. It remains device-only until reviewed.",
-            variant: "destructive",
-          });
+          return { status: "saved-locally", postId: post.id, reason: "shared-posts-disabled", reviewQueued };
+        }
+
+        // A plain text post into a shared Circle is something the server can
+        // store: it sends circleId and the database checks membership.
+        const sharedCirclePost =
+          env.features.sharedCommunities && post.audience === "circle" && Boolean(post.communityId);
+
+        // Never silently drop fields that the current server contract cannot
+        // represent. Extend the API and database contract before enabling these.
+        if ((post.mediaUrls?.length ?? 0) > 0 || post.postType === "note" ||
+            post.postType === "answer" || (post.noteAttachments?.length ?? 0) > 0 ||
+            post.depositType || post.depositFields || post.provenance || post.title ||
+            post.questionDetails || post.answeredPostId || post.answeredQuestionTitle ||
+            post.answeredQuestionAuthor || (!sharedCirclePost && (post.communityId || post.communityName)) ||
+            post.roomId || post.event?.communityId || post.event?.communityName ||
+            (post.editPolicy && post.editPolicy !== "me-only")) {
+          const reviewQueued = holdPostForReview(session.uid);
+          return { status: "saved-locally", postId: post.id, reason: "unsupported-content", reviewQueued };
+        }
+
+        if (!session.token) {
+          const reviewQueued = holdPostForReview(session.uid);
+          return { status: "needs-review", postId: post.id, reason: "identity-unavailable", reviewQueued };
+        }
+        if (onlineStatus === "offline" || (typeof navigator !== "undefined" && navigator.onLine === false)) {
+          const reviewQueued = holdPostForReview(session.uid);
+          return { status: "saved-locally", postId: post.id, reason: "offline", reviewQueued };
+        }
+
+        const active = await getAuthSession().catch(() => null);
+        if (!active) {
+          const reviewQueued = holdPostForReview(session.uid);
+          return { status: "needs-review", postId: post.id, reason: "identity-unavailable", reviewQueued };
+        }
+        if (!maySendPostAs(post.userId, active) || active.uid !== session.uid) {
+          return { status: "needs-review", postId: post.id, reason: "identity-changed", reviewQueued: false };
+        }
+        if (typeof navigator !== "undefined" && navigator.onLine === false) {
+          const reviewQueued = holdPostForReview(session.uid);
+          return { status: "saved-locally", postId: post.id, reason: "offline", reviewQueued };
+        }
+
+        try {
+          const saved = await createPostApi(toCreatePostInput(post), active.token);
+          if (!saved?.post || saved.post.id !== post.id) {
+            const reviewQueued = holdPostForReview(session.uid);
+            toast({
+              title: "Post not published",
+              description: "The server did not confirm this post. It remains device-only until reviewed.",
+              variant: "destructive",
+            });
+            return { status: "needs-review", postId: post.id, reason: "publication-unconfirmed", reviewQueued };
+          }
+          // Preserve any local reactions or edits that occurred while the
+          // request was in flight; only change the local publication marker.
+          try {
+            const latest = await idb.getStrict<Post>("posts", post.id);
+            if (latest && isOwnedLocalPost(latest, ownerId)) {
+              await idb.putStrict("posts", { ...latest, localOnly: false });
+            }
+          } catch {
+            // The server response is authoritative. A cache-marker failure must
+            // not turn a confirmed publication into an uncertain send.
+            console.warn("[feed] Could not update the local publication marker.");
+          }
+          return { status: "published", postId: post.id };
+        } catch (error) {
+          const reviewQueued = holdPostForReview(session.uid);
+          // A deterministic 4xx response means the API rejected the request.
+          // Timeouts, 408/429 and 5xx may happen after server-side work began,
+          // so keep those in the explicit uncertain-result state.
+          const status = error instanceof ApiError ? error.status : 0;
+          if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
+            return { status: "saved-locally", postId: post.id, reason: "server-rejected", reviewQueued };
+          }
           return { status: "needs-review", postId: post.id, reason: "publication-unconfirmed", reviewQueued };
         }
-        // Preserve any local reactions or edits that occurred while the
-        // request was in flight; only change the local publication marker.
-        try {
-          const latest = await idb.getStrict<Post>("posts", post.id);
-          if (latest && isOwnedLocalPost(latest, ownerId)) {
-            await idb.putStrict("posts", { ...latest, localOnly: false });
-          }
-        } catch {
-          // The server response is authoritative. A cache-marker failure must
-          // not turn a confirmed publication into an uncertain send.
-          console.warn("[feed] Could not update the local publication marker.");
-        }
-        return { status: "published", postId: post.id };
-      } catch (error) {
-        const reviewQueued = holdPostForReview(session.uid);
-        // A deterministic 4xx response means the API rejected the request.
-        // Timeouts, 408/429 and 5xx may happen after server-side work began,
-        // so keep those in the explicit uncertain-result state.
-        const status = error instanceof ApiError ? error.status : 0;
-        if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
-          return { status: "saved-locally", postId: post.id, reason: "server-rejected", reviewQueued };
-        }
-        return { status: "needs-review", postId: post.id, reason: "publication-unconfirmed", reviewQueued };
+      } finally {
+        notifyLocalPostsChanged();
       }
     },
     onSuccess: (outcome) => {

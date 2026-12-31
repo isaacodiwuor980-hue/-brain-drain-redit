@@ -1,11 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/**
- * Pins the stylometry recorder: gate-off no-ops, short texts skipped,
- * EMA blend on stored vectors, malformed stored vectors adopt the sample,
- * and failures are swallowed so a user's write never breaks.
- */
-
 const state = vi.hoisted(() => ({
   sourceGate: true,
   envGate: true,
@@ -28,13 +22,13 @@ vi.mock("./logger", () => ({
   logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 
-import { normalizeCommVector, recordStylometry } from "./stylometry";
+import { normalizeCommVector, recordPublicCommentStylometry, recordStylometry } from "./stylometry";
 
 const user = "00000000-0000-4000-8000-000000000001";
 const longText =
   "Do you need help with calculus? I teach math every Saturday!! " +
-    "Bring your questions and we will solve them together... " +
-    "Practice makes progress and consistent effort builds real mastery.";
+  "Bring your questions and we will solve them together... " +
+  "Practice makes progress and consistent effort builds real mastery.";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -42,6 +36,7 @@ beforeEach(() => {
   state.envGate = true;
   state.getOne.mockImplementation(async (table: string) => {
     if (table === "server_feature_flags") return { enabled: true };
+    if (table === "posts") return { visibility: "public", community_id: null };
     if (table === "profiles") return { comm_vector: null, mutual_match_opt_in: true };
     return null;
   });
@@ -49,7 +44,7 @@ beforeEach(() => {
 });
 
 describe("normalizeCommVector", () => {
-  it("accepts a clean 4-float vector", () => {
+  it("accepts a clean four-float vector", () => {
     expect(normalizeCommVector([0.1, 0.2, 0.3, 0.4])).toEqual([0.1, 0.2, 0.3, 0.4]);
   });
 
@@ -68,10 +63,11 @@ describe("normalizeCommVector", () => {
 });
 
 describe("recordStylometry", () => {
-  it("no-ops when either gate is closed", async () => {
+  it("no-ops when either source or environment gate is closed", async () => {
     state.sourceGate = false;
     await recordStylometry(user, longText);
     expect(state.getOne).not.toHaveBeenCalled();
+    expect(state.update).not.toHaveBeenCalled();
 
     state.sourceGate = true;
     state.envGate = false;
@@ -86,10 +82,12 @@ describe("recordStylometry", () => {
     expect(state.update).not.toHaveBeenCalled();
   });
 
-  it("no-ops when the server flag or user opt-in consent is off", async () => {
-    state.getOne.mockImplementation(async (table: string) =>
-      table === "server_feature_flags" ? { enabled: false } : { comm_vector: null, mutual_match_opt_in: true });
+  it("requires the database release flag and explicit opt-in before writing", async () => {
+    state.getOne.mockResolvedValue({ enabled: false });
     await recordStylometry(user, longText);
+    expect(state.getOne).toHaveBeenCalledWith("server_feature_flags", expect.objectContaining({
+      filters: { name: "eq.mutual_match_v1", enabled: "eq.true" },
+    }));
     expect(state.update).not.toHaveBeenCalled();
 
     state.getOne.mockImplementation(async (table: string) =>
@@ -98,33 +96,30 @@ describe("recordStylometry", () => {
     expect(state.update).not.toHaveBeenCalled();
   });
 
-  it("adopts the sample outright when no vector is stored yet", async () => {
+  it("writes a normalized four-float EMA vector scoped by explicit opt-in", async () => {
     await recordStylometry(user, longText);
-    expect(state.getOne).toHaveBeenCalledWith(
-      "profiles",
-      expect.objectContaining({ filters: { id: `eq.${user}` } }),
-    );
     expect(state.update).toHaveBeenCalledTimes(1);
-    const [, , changes] = state.update.mock.calls[0];
-    const vector = (changes as { comm_vector: number[] }).comm_vector;
+    expect(state.update).toHaveBeenCalledWith(
+      "profiles",
+      { id: user, mutual_match_opt_in: "true" },
+      { comm_vector: expect.any(Array) },
+    );
+    const vector = (state.update.mock.calls[0][2] as { comm_vector: number[] }).comm_vector;
     expect(vector).toHaveLength(4);
-    expect(vector.every((v) => v >= 0 && v <= 1)).toBe(true);
+    expect(vector.every((v) => Number.isFinite(v) && v >= 0 && v <= 1)).toBe(true);
   });
 
-  it("blends with alpha 0.2 toward the incoming sample", async () => {
+  it("blends with alpha 0.2 toward the incoming sample and repairs malformed vectors", async () => {
     state.getOne.mockImplementation(async (table: string) =>
       table === "server_feature_flags" ? { enabled: true } : { comm_vector: [1, 1, 1, 1], mutual_match_opt_in: true });
     await recordStylometry(user, longText);
-    const [, , changes] = state.update.mock.calls[0];
-    const vector = (changes as { comm_vector: number[] }).comm_vector;
-    // Every bucket moves 20 % toward the sample: 0.8·1 + 0.2·sample ∈ [0.8, 1].
+    const vector = (state.update.mock.calls[0][2] as { comm_vector: number[] }).comm_vector;
     for (const value of vector) {
       expect(value).toBeGreaterThanOrEqual(0.8);
       expect(value).toBeLessThanOrEqual(1);
     }
-  });
 
-  it("treats a malformed stored vector as absent (adopt the sample)", async () => {
+    vi.clearAllMocks();
     state.getOne.mockImplementation(async (table: string) =>
       table === "server_feature_flags"
         ? { enabled: true }
@@ -140,9 +135,38 @@ describe("recordStylometry", () => {
     expect(state.update).not.toHaveBeenCalled();
   });
 
-  it("swallows storage failures so the caller's write never breaks", async () => {
+  it("records comment stylometry only for public non-Circle parent posts", async () => {
+    await recordPublicCommentStylometry(user, "post-public", longText);
+    expect(state.getOne).toHaveBeenCalledWith("posts", expect.objectContaining({
+      select: "visibility,community_id",
+      filters: { id: "eq.post-public" },
+    }));
+    expect(state.update).toHaveBeenCalledTimes(1);
+  });
+
+  it("excludes private posts and public Circle posts from comment stylometry", async () => {
+    state.getOne.mockImplementation(async (table: string) => {
+      if (table === "server_feature_flags") return { enabled: true };
+      if (table === "posts") return { visibility: "private", community_id: null };
+      return { comm_vector: null, mutual_match_opt_in: true };
+    });
+    await recordPublicCommentStylometry(user, "post-private", longText);
+    expect(state.update).not.toHaveBeenCalled();
+
+    state.getOne.mockImplementation(async (table: string) => {
+      if (table === "server_feature_flags") return { enabled: true };
+      if (table === "posts") return { visibility: "public", community_id: "circle-1" };
+      return { comm_vector: null, mutual_match_opt_in: true };
+    });
+    await recordPublicCommentStylometry(user, "post-circle", longText);
+    expect(state.update).not.toHaveBeenCalled();
+  });
+
+  it("swallows storage failures so a user's write never breaks", async () => {
     state.getOne.mockRejectedValue(new Error("db down"));
     await expect(recordStylometry(user, longText)).resolves.toBeUndefined();
+    state.getOne.mockImplementation(async (table: string) =>
+      table === "server_feature_flags" ? { enabled: true } : { comm_vector: null, mutual_match_opt_in: true });
     state.update.mockRejectedValue(new Error("db down"));
     await expect(recordStylometry(user, longText)).resolves.toBeUndefined();
   });

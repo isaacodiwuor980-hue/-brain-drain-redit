@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import { format } from "date-fns";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -185,7 +185,7 @@ function TabEmpty({
  *  - Timeline: every brain in reverse chronological order.
  */
 function ModulesTab({ onView }: { onView: (brain: Brain) => void }) {
-  const { localBrains: brains } = useDatabase();
+  const { localBrains: brains = [] } = useDatabase();
   const modules = brains.filter((b) => b.brain_type && b.brain_type !== "decision");
   if (modules.length === 0) {
     return (
@@ -209,7 +209,7 @@ function ModulesTab({ onView }: { onView: (brain: Brain) => void }) {
 }
 
 function SharedTab({ onView }: { onView: (brain: Brain) => void }) {
-  const { localBrains: brains } = useDatabase();
+  const { localBrains: brains = [] } = useDatabase();
   const shared = brains.filter(
     (b) => (b.contributors?.length ?? 0) > 0 || (b.source_refs?.length ?? 0) > 0,
   );
@@ -233,7 +233,7 @@ function SharedTab({ onView }: { onView: (brain: Brain) => void }) {
 }
 
 function ImportedTab({ onView }: { onView: (brain: Brain) => void }) {
-  const { localBrains: brains } = useDatabase();
+  const { localBrains: brains = [] } = useDatabase();
   const imported = brains.filter(
     (b) =>
       /\s\(imported\)$/i.test(b.title || "") ||
@@ -259,7 +259,7 @@ function ImportedTab({ onView }: { onView: (brain: Brain) => void }) {
 }
 
 function TimelineTab({ onView }: { onView: (brain: Brain) => void }) {
-  const { localBrains: brains } = useDatabase();
+  const { localBrains: brains = [] } = useDatabase();
   const ordered = [...brains].sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
   if (ordered.length === 0) {
     return <TabEmpty icon={Clock} title="No activity yet" body="Create or import a brain and its history starts here." />;
@@ -607,14 +607,25 @@ export function LibraryPage() {
   );
   const [pendingAction, setPendingAction] = useState<"wizard" | "interview" | "samples" | null>(null);
 
+  const leavePublicQueryParam = useCallback(() => {
+    const rawSearch = routeSearch || (typeof window !== "undefined" ? window.location.search : "");
+    const nextParams = new URLSearchParams(rawSearch.startsWith("?") ? rawSearch : `?${rawSearch}`);
+    if (!nextParams.has("public")) return;
+    nextParams.delete("public");
+    const nextSearch = nextParams.toString();
+    setLocation(nextSearch ? `/library?${nextSearch}` : "/library", { replace: true });
+  }, [routeSearch, setLocation]);
+
   useEffect(() => {
     const onOpenWizard = () => {
       setPendingAction("wizard");
       setWorkspaceOpen(true);
+      leavePublicQueryParam();
     };
     const onOpenInterview = () => {
       setPendingAction("interview");
       setWorkspaceOpen(true);
+      leavePublicQueryParam();
     };
     window.addEventListener("bd:open-brain-wizard", onOpenWizard);
     window.addEventListener("bd:open-expert-interview", onOpenInterview);
@@ -622,7 +633,7 @@ export function LibraryPage() {
       window.removeEventListener("bd:open-brain-wizard", onOpenWizard);
       window.removeEventListener("bd:open-expert-interview", onOpenInterview);
     };
-  }, []);
+  }, [leavePublicQueryParam]);
 
   const showDeviceWorkspace =
     !wantsPublicLibrary &&
@@ -655,6 +666,7 @@ export function LibraryPage() {
       onOpenDeviceWorkspace={(intent) => {
         setPendingAction(intentToAction(intent));
         setWorkspaceOpen(true);
+        leavePublicQueryParam();
       }}
     />
   );

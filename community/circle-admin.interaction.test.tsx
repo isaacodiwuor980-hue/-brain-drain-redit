@@ -540,4 +540,22 @@ describe("Circle admin tabs", () => {
       else Reflect.deleteProperty(window, "confirm");
     }
   });
+
+  it("locks Circle settings and Tags tabs for a shared curator without management privileges", async () => {
+    state.shared = true;
+    state.communities = [{ ...community, role: "curator" }];
+    state.members = sharedMembers;
+    await mount();
+    clickTab("Circle settings");
+    expect(document.body.textContent).toContain("Only the Circle steward can change these settings");
+    expect(container.querySelectorAll("button").length).toBeGreaterThan(0);
+    expect([...container.querySelectorAll("button")].some((b) => b.textContent?.includes("Save basic info"))).toBe(false);
+    expect([...container.querySelectorAll("button")].some((b) => b.textContent?.includes("Save Charter"))).toBe(false);
+    clickTab("Tags");
+    expect(document.body.textContent).toContain("Only the Circle steward can change tags");
+    expect([...container.querySelectorAll("button")].some((b) => b.textContent?.includes("Save tags"))).toBe(false);
+    expect(updateCircleTags).not.toHaveBeenCalled();
+    expect(updateCircleDetails).not.toHaveBeenCalled();
+    expect(updateCirclePrivacy).not.toHaveBeenCalled();
+  });
 });

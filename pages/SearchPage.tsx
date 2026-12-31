@@ -575,7 +575,7 @@ export function SearchPage() {
                       <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
                         <Users className="w-3.5 h-3.5 text-primary" /> People ({matchingPeople.length})
                       </h3>
-                      <Button variant="link" size="sm" onClick={() => setActiveTab("people")} className="text-xs text-primary p-0 h-auto">
+                      <Button variant="link" size="sm" onClick={() => selectTab("people")} className="text-xs text-primary p-0 h-auto">
                         View all
                       </Button>
                     </div>

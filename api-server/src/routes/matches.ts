@@ -480,12 +480,12 @@ router.post(
       return;
     }
     try {
-      const updated = await supabase.updateMatchingIds<Record<string, unknown>>(
+      const updatedIds = await supabase.updateMatchingIds(
         "profiles",
         { id: req.mappedUserId! },
         { h3_res8: cells.res8, h3_res6: cells.res6 },
       );
-      if (updated.length === 0) {
+      if (updatedIds.length === 0) {
         res.status(409).json({ error: "Create your profile first", code: "PROFILE_REQUIRED" });
         return;
       }

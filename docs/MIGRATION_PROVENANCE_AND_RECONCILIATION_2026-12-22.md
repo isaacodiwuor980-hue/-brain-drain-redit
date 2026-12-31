@@ -57,3 +57,19 @@ Rehearsed end-to-end in `lib/primary-schema-reconciliation.migration.test.ts` an
 
 Staging previously held `0001..0066` + `20261213121431`..`20261215135240` (`83` ledger entries in `docs/audit-artifacts/supabase-staging-migrations-2026-12-22.json`) and has since been upgraded on **25 December 2026** across all `15` pending active migrations plus `0032`, `central_content_authorization_v1`, `0049`, and `0050` (`102` total ledger records in `docs/audit-artifacts/supabase-staging-migrations-2026-12-25.json`, `0` unresolved / `0` missing active migrations):
 - Sequence applied: `20261213133000` -> `20261214110000` -> `20261214113300` -> `20261215140000` -> `20261216150000` -> `20261217090000` -> `20261218120000` -> `20261218130000` -> `20261218140000` -> `20261218150000` -> `20261221140000` -> `20261221150000` -> `20261222120000` -> `20261222180000` -> `20261222190000`, followed by `0032`, `central_content_authorization_v1`, `0049`, and `0050` (`0033` remains pending an owner `supabase_admin` session; all `28` `server_feature_flags` including `mutual_match_v1` remain `false`).
+
+
+## 5. Read-only Primary ledger refresh — 29 December 2026
+
+A read-only Supabase migration-ledger query on 29 December 2026 returned **80 Primary entries**, ending at `20261228111229_handshake_trust_limits_v1`. The dated export is `docs/audit-artifacts/supabase-primary-migrations-2026-12-29.json`; the default offline provenance audit now uses this newer Primary export and the last successfully captured Staging export from 25 December 2026.
+
+The two Primary ledger entries added after the 26 December snapshot are:
+
+- `20261228111211_mutual_match_candidates_v2`
+- `20261228111229_handshake_trust_limits_v1`
+
+The repository had no matching SQL filenames. A read-only catalog inspection recovered the current `public.mutual_match_candidates_v2` and updated `public.mutual_handshake_v1` definitions. Their behavior is now represented by same-version migration files and covered by the PGlite migration acceptance suite. This is a **catalog-derived source reconstruction**, not recovery of the original SQL bytes; the Supabase migration ledger stores version/name, not a source checksum. The reconciliation closes the filename/ledger gap but does not establish byte-for-byte provenance of the original operator-applied SQL.
+
+Catalog checks on Primary confirmed that `mutual_handshakes` has RLS enabled, no browser-role table grants, and no policies; the mutual-match candidate and handshake RPCs are executable by `service_role` (and the database owner), not `anon` or `authenticated`. The current `mutual_handshake_v1` definition checks bilateral opt-in/discoverability, blocks, a 30-day account-age threshold, and a maximum of two trust-increasing confirmations per account in a rolling seven-day window.
+
+The Staging live migration-ledger read timed out during this refresh. Its 25 December export remains the last verified snapshot (**102 entries**); it must not be described as a 29 December live verification. No Supabase migration, Auth setting, feature flag, project branch, or production deployment was changed during this refresh.

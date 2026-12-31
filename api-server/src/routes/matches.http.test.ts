@@ -47,11 +47,11 @@ vi.mock("../lib/supabase", () => ({
 }));
 vi.mock("../middleware/auth", () => ({
   requireAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
-    if (!req.header("x-firebase-subject")) {
+    if (!req.header("x-test-supabase-subject")) {
       res.status(401).json({ error: "Authentication required" });
       return;
     }
-    req.auth = { uid: req.header("x-firebase-subject")! };
+    req.auth = { uid: req.header("x-test-supabase-subject")! };
     next();
   },
 }));
@@ -115,6 +115,7 @@ const candidateRows = [
     hourly_activity: Array.from({ length: 24 }, (_, h) => (h === 9 ? 5 : 0)),
     trust_score: 0.7,
     mutual_match_opt_in: true,
+    is_discoverable: true,
   },
   {
     // One-way overlap only, no cells.
@@ -130,6 +131,7 @@ const candidateRows = [
     hourly_activity: null,
     trust_score: 0.5,
     mutual_match_opt_in: true,
+    is_discoverable: true,
   },
   {
     // No overlap, no cells → low but valid.
@@ -145,6 +147,7 @@ const candidateRows = [
     hourly_activity: null,
     trust_score: 0.5,
     mutual_match_opt_in: true,
+    is_discoverable: true,
   },
 ];
 
@@ -209,13 +212,13 @@ beforeEach(() => {
 });
 
 function get(path: string, headers: Record<string, string> = {}) {
-  return fetch(baseUrl + path, { headers: { "x-firebase-subject": me, ...headers } });
+  return fetch(baseUrl + path, { headers: { "x-test-supabase-subject": me, ...headers } });
 }
 
 function post(path: string, body: unknown, headers: Record<string, string> = {}) {
   return fetch(baseUrl + path, {
     method: "POST",
-    headers: { "content-type": "application/json", "x-firebase-subject": me, ...headers },
+    headers: { "content-type": "application/json", "x-test-supabase-subject": me, ...headers },
     body: JSON.stringify(body),
   });
 }
@@ -261,7 +264,7 @@ describe("gate chain", () => {
   });
 
   it("requires authentication before any handler work", async () => {
-    const response = await get("/api/matches/daily", { "x-firebase-subject": "" });
+    const response = await get("/api/matches/daily", { "x-test-supabase-subject": "" });
     expect(response.status).toBe(401);
     expect(state.rpc).not.toHaveBeenCalled();
   });
@@ -533,7 +536,7 @@ describe("POST /matches/handshake", () => {
   });
 
   it("returns 401 without an auth subject", async () => {
-    const response = await post("/api/matches/handshake", { userId: candidateA }, { "x-firebase-subject": "" });
+    const response = await post("/api/matches/handshake", { userId: candidateA }, { "x-test-supabase-subject": "" });
     expect(response.status).toBe(401);
   });
 

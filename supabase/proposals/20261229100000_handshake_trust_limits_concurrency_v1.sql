@@ -1,7 +1,20 @@
--- Source only: apply during a reviewed migration window.
--- Confirmed handshakes raise trust only for older accounts, at most twice a week.
+-- Concurrency-safe rolling trust budget for mutual handshakes.
+--
+-- The prior trust-limit function counted confirmed handshakes while updating
+-- profiles, but different pair rows can be confirmed concurrently. Lock both
+-- profile rows in canonical UUID order before counting, so confirmations that
+-- share an account serialize and cannot all observe the same stale count.
+-- This proposal is source-only until the owner-approved migration window.
 
 BEGIN;
+
+DO $preflight$
+BEGIN
+  IF to_regclass('public.mutual_handshakes') IS NULL OR to_regclass('public.profiles') IS NULL THEN
+    RAISE EXCEPTION 'Mutual-handshake concurrency guard requires mutual_handshakes and profiles';
+  END IF;
+END
+$preflight$;
 
 CREATE OR REPLACE FUNCTION public.mutual_handshake_v1(p_caller uuid, p_other uuid)
 RETURNS text
@@ -19,8 +32,6 @@ BEGIN
     RAISE EXCEPTION 'mutual_handshake_v1 requires two distinct user ids';
   END IF;
 
-  -- Bilateral blocks refuse handshakes before anything is written (fail
-  -- closed, mirroring the block predicates in mutual_match_candidates_v1).
   IF EXISTS (
     SELECT 1 FROM public.user_blocks AS b
      WHERE (b.blocker_id = p_caller AND b.blocked_id = p_other)
@@ -29,8 +40,6 @@ BEGIN
     RETURN 'blocked';
   END IF;
 
-  -- Matching requires current, bilateral consent and discoverability. Do
-  -- not reveal which side opted out; return the same unavailable result.
   IF NOT EXISTS (
     SELECT 1 FROM public.profiles
      WHERE id = p_caller AND mutual_match_opt_in = true AND is_discoverable = true
@@ -44,12 +53,7 @@ BEGIN
   v_low := LEAST(p_caller, p_other);
   v_high := GREATEST(p_caller, p_other);
 
-  -- Two passes: one for the settled path, one for the race where both sides
-  -- click at once and the counterparty's row lands between our confirm
-  -- attempt and our insert.
   FOR v_attempt IN 1..2 LOOP
-    -- Confirm path: the other side already initiated; this UPDATE (and its
-    -- row lock) is the only place trust moves, and only pending -> confirmed.
     UPDATE public.mutual_handshakes
        SET status = 'confirmed',
            confirmed_at = now()
@@ -58,8 +62,12 @@ BEGIN
        AND status = 'pending'
        AND initiated_by <> p_caller;
     IF FOUND THEN
-      -- Fresh or very busy accounts gain nothing, so a group of new accounts
-      -- cannot raise each other's trust.
+      -- Serialize trust-budget evaluation per account. Locking the pair in
+      -- canonical order avoids deadlocks when several different handshakes
+      -- involving the same users confirm at the same time.
+      PERFORM 1 FROM public.profiles WHERE id = v_low FOR UPDATE;
+      PERFORM 1 FROM public.profiles WHERE id = v_high FOR UPDATE;
+
       IF (SELECT count(*) FROM public.profiles
            WHERE id IN (p_caller, p_other) AND created_at <= now() - interval '30 days') = 2 THEN
         UPDATE public.profiles AS target
@@ -86,13 +94,13 @@ BEGIN
       IF FOUND THEN
         RETURN 'initiated';
       END IF;
-      CONTINUE; -- row appeared concurrently — loop to re-read and settle
+      CONTINUE;
     END IF;
 
     IF v_status = 'confirmed' THEN
       RETURN 'already_confirmed';
     END IF;
-    RETURN 'already_pending'; -- pending row whose initiator is p_caller
+    RETURN 'already_pending';
   END LOOP;
 
   RETURN 'already_pending';
@@ -103,5 +111,8 @@ REVOKE ALL ON FUNCTION public.mutual_handshake_v1(uuid, uuid)
   FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.mutual_handshake_v1(uuid, uuid)
   TO service_role;
+
+COMMENT ON FUNCTION public.mutual_handshake_v1(uuid, uuid) IS
+  'Service-only bilateral mutual-help handshake. Trust increases by 0.05 only on pending-to-confirmed, only for accounts at least 30 days old, at most twice per account in a rolling seven-day window, with per-account row locks serializing concurrent confirmations.';
 
 COMMIT;

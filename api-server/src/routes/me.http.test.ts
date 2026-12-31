@@ -231,13 +231,15 @@ describe("Supabase-backed profile endpoints", () => {
       expect(mock.update.mock.calls.some(([, , changes]: unknown[]) =>
         isStylometryWrite(changes))).toBe(true);
     });
-    const stylometryWrite = mock.update.mock.calls.find(([, , changes]: unknown[]) =>
+    const stylometryCall = mock.update.mock.calls.find(([, , changes]: unknown[]) =>
       isStylometryWrite(changes))!;
-    const vector = (stylometryWrite[2] as { comm_vector: number[] }).comm_vector;
+    expect(stylometryCall[1]).toEqual({ id: uid, mutual_match_opt_in: "true" });
+    const vector = (stylometryCall[2] as { comm_vector: number[] }).comm_vector;
     expect(vector).toHaveLength(4);
     expect(vector.every((value) => value >= 0 && value <= 1)).toBe(true);
 
     mock.update.mockClear();
+    mock.rpc.mockClear();
     mock.getOne.mockImplementation(async (table: string, query?: { select?: string }) => {
       if (table === "server_feature_flags") return { enabled: true };
       if (table === "profiles" && query?.select === "mutual_match_opt_in") {

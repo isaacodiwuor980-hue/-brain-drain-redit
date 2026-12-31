@@ -639,7 +639,7 @@ export function HomeFeed() {
                 Structured Brains help people organize complex decisions and
                 make useful reasoning easier to revisit.
               </p>
-              <p className="text-xs text-muted-foreground/70 italic">
+              <p className="text-xs text-muted-foreground italic">
                 Built for collective learning, useful discussion, and practical thinking.
               </p>
               <div className="flex flex-col gap-2 pt-2">
