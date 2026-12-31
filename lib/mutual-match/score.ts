@@ -91,6 +91,8 @@ export interface MatchScoreResult {
   isMutual: boolean;
   /** Tags that made the match, for the "why they match" explanation. */
   matchedTags: string[];
+  /** Whether both users voluntarily supplied valid location cells. */
+  hasProximityEvidence: boolean;
 }
 
 /** Spec weights — exported so tests pin them against the formula. */
@@ -259,11 +261,12 @@ export function chronotypeOverlap(a: number[] | null, b: number[] | null): numbe
  * H3 res-8 proximity in [0,1]:
  *   same cell        → 1.0
  *   grid distance d  → 1 / (1 + d)  (adjacent ring ≈ 0.5, decays smoothly)
- *   either side null → 0.0 — unknown location earns no "nearby" credit.
+ *   unknown location → 0.5 neutral; declining location sharing is not a penalty.
+ * Invalid distance data also degrades to neutral rather than inventing a signal.
  */
 export function proximityScore(gridDistance: number | null): number {
   if (gridDistance === null || !Number.isFinite(gridDistance) || gridDistance < 0) {
-    return 0;
+    return NEUTRAL;
   }
   return clamp01(1 / (1 + gridDistance));
 }
@@ -296,10 +299,10 @@ export function computeMatchScore(inputs: MatchInputs): MatchScoreResult {
     inputs.theirNeeds,
   );
 
-  const proximity =
-    inputs.myH3Res8 && inputs.theirH3Res8 && inputs.h3GridDistance !== null
-      ? proximityScore(inputs.h3GridDistance)
-      : 0;
+  const hasProximityEvidence = Boolean(
+    inputs.myH3Res8 && inputs.theirH3Res8 && inputs.h3GridDistance !== null,
+  );
+  const proximity = hasProximityEvidence ? proximityScore(inputs.h3GridDistance) : NEUTRAL;
 
   const personalityAndStyle = oceanAndStyle(
     inputs.myOcean,
@@ -336,6 +339,7 @@ export function computeMatchScore(inputs: MatchInputs): MatchScoreResult {
     breakdown,
     isMutual: utility.isMutual,
     matchedTags: utility.matchedTags,
+    hasProximityEvidence,
   };
 }
 
@@ -359,7 +363,7 @@ export function explainMatch(
         : `Tag overlap: ${tags}`,
     );
   }
-  if (breakdown.proximity > 0) {
+  if (result.hasProximityEvidence) {
     reasons.push(`Nearby at H3 resolution 8 (proximity ${Math.round(breakdown.proximity * 100)}%)`);
   }
   if (breakdown.oceanAndStyle > 0.7) {

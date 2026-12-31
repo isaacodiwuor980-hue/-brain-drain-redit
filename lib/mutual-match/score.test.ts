@@ -217,10 +217,10 @@ describe("proximityScore", () => {
     expect(proximityScore(3)).toBeCloseTo(0.25, 10);
   });
 
-  it("awards zero for unknown or invalid distance", () => {
-    expect(proximityScore(null)).toBe(0);
-    expect(proximityScore(Number.NaN)).toBe(0);
-    expect(proximityScore(-1)).toBe(0);
+  it("uses a neutral baseline for unknown or invalid distance", () => {
+    expect(proximityScore(null)).toBe(0.5);
+    expect(proximityScore(Number.NaN)).toBe(0.5);
+    expect(proximityScore(-1)).toBe(0.5);
   });
 });
 
@@ -282,17 +282,19 @@ describe("computeMatchScore", () => {
     expect(first.score).toBeGreaterThan(0.45); // mutual utility alone dominates
   });
 
-  it("treats a full neutral profile as mid-range, never zero", () => {
+  it("does not penalize either user for declining location sharing", () => {
     const result = computeMatchScore(baseInputs);
-    // Everything neutral 0.5 except proximity 0 (no geo) and utility 0:
-    // 0.45·0 + 0.25·0 + 0.15·0.5 + 0.10·0.5 + 0.05·0.5 = 0.15.
-    expect(result.score).toBeCloseTo(0.15, 10);
-    expect(result.breakdown.proximity).toBe(0);
+    // Unknown location is neutral, matching the missing-data policy for the
+    // other components: 0.45·0 + 0.25·0.5 + 0.15·0.5 + 0.10·0.5 + 0.05·0.5 = 0.275.
+    expect(result.score).toBeCloseTo(0.275, 10);
+    expect(result.breakdown.proximity).toBe(0.5);
+    expect(result.hasProximityEvidence).toBe(false);
+    expect(explainMatch(result, "A user").some(reason => reason.includes("Nearby"))).toBe(false);
     expect(result.breakdown.oceanAndStyle).toBe(0.5);
     expect(result.breakdown.chronotype).toBe(0.5);
   });
 
-  it("never lets missing proximity read as 'nearby'", () => {
+  it("only describes proximity when both users supplied location evidence", () => {
     const withGeo = computeMatchScore({
       ...baseInputs,
       myH3Res8: "887a6e42ddfffff",
@@ -300,9 +302,11 @@ describe("computeMatchScore", () => {
       h3GridDistance: 2,
     });
     const withoutGeo = computeMatchScore(baseInputs);
-    expect(withoutGeo.breakdown.proximity).toBe(0);
+    expect(withoutGeo.breakdown.proximity).toBe(0.5);
+    expect(withoutGeo.hasProximityEvidence).toBe(false);
     expect(withGeo.breakdown.proximity).toBeCloseTo(1 / 3, 10);
-    expect(withGeo.score).toBeGreaterThan(withoutGeo.score);
+    expect(withGeo.hasProximityEvidence).toBe(true);
+    expect(withGeo.score).toBeLessThan(withoutGeo.score);
   });
 });
 

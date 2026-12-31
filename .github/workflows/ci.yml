@@ -363,6 +363,12 @@ jobs:
       - name: Install browsers
         timeout-minutes: 10
         run: npx playwright install --with-deps chromium firefox webkit
+      # axe-core CLI uses Selenium/ChromeDriver rather than Playwright's driver.
+      # Install a mutually compatible Chrome + ChromeDriver pair; the runner's
+      # preinstalled Chrome can be one major version ahead/behind the driver.
+      - name: Install matching Chrome and ChromeDriver for axe-core
+        timeout-minutes: 5
+        run: npx --yes browser-driver-manager install chrome
       - name: Build isolated local-only application
         env:
           NODE_ENV: production
@@ -385,6 +391,23 @@ jobs:
           echo "::error::Production server did not start for browser tests."
           cat /tmp/brain-drain-e2e.log
           exit 1
+      - name: Run automated accessibility audit (axe-core + pa11y)
+        timeout-minutes: 12
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p test-results
+          bash .agents/skills/accessibility-engineering/scripts/audit-a11y.sh url http://127.0.0.1:3000 --json > test-results/accessibility-audit.json
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const report = JSON.parse(fs.readFileSync("test-results/accessibility-audit.json", "utf8"));
+            const { critical = 0, serious = 0 } = report.summary ?? {};
+            console.log(JSON.stringify(report.summary ?? {}, null, 2));
+            if (critical > 0 || serious > 0) {
+              console.error(`Accessibility gate failed: ${critical} critical and ${serious} serious violations.`);
+              process.exit(1);
+            }
+          '
       - name: Run browser tests
         env:
           CI: "true"
