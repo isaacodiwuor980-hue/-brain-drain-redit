@@ -18,7 +18,7 @@ export interface ServerModelTransport {
 }
 
 export interface ServerInterviewerOptions {
-  consentGranted: boolean;
+  consentGranted: boolean | (() => boolean);
   timeoutMs?: number;
   transport: ServerModelTransport;
   fallback?: InterviewerPort;
@@ -38,14 +38,26 @@ export function createConsentGatedServerInterviewer(options: ServerInterviewerOp
   return {
     id: options.consentGranted ? `server:${options.transport.modelId}` : fallback.id,
     async nextTurn(input: InterviewerInput): Promise<InterviewerTurn> {
-      if (!options.consentGranted) {
-        return fallback.nextTurn(input);
+      let consentGranted = false;
+      try {
+        consentGranted = typeof options.consentGranted === "function"
+          ? options.consentGranted()
+          : options.consentGranted;
+      } catch {
+        consentGranted = false;
       }
+      if (consentGranted !== true) return fallback.nextTurn(input);
 
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      let timer: ReturnType<typeof setTimeout> | undefined;
       try {
-        const turn = await options.transport.completeTurn({
+        const timeout = new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(() => {
+            controller.abort();
+            reject(new Error("Interviewer transport timed out"));
+          }, timeoutMs);
+        });
+        const turn = await Promise.race([options.transport.completeTurn({
           transcript: input.transcript.slice(-24).map((snippet) => ({
             speaker: snippet.speaker,
             text: redactTranscriptForServer(snippet.text),
@@ -55,7 +67,7 @@ export function createConsentGatedServerInterviewer(options: ServerInterviewerOp
             question: gap.question,
           })),
           signal: controller.signal,
-        });
+        }), timeout]);
         if (turn.kind === "done") return turn;
         if (turn.kind === "ask" && typeof turn.question === "string" && turn.question.trim().length >= 5) {
           return { kind: "ask", question: turn.question.trim().slice(0, 400) };
@@ -64,7 +76,7 @@ export function createConsentGatedServerInterviewer(options: ServerInterviewerOp
       } catch {
         return fallback.nextTurn(input);
       } finally {
-        clearTimeout(timer);
+        if (timer !== undefined) clearTimeout(timer);
       }
     },
   };
