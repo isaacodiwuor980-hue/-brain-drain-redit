@@ -28,12 +28,17 @@ export function ingestExpertTranscriptFile(input: {
   byteLength: number;
   content: string;
 }): FileIntakeResult {
+  if (!input || typeof input.filename !== "string" || typeof input.content !== "string") {
+    return { ok: false, snippets: [], errors: [], rejectedReason: "Invalid file input" };
+  }
   const ext = fileExtension(input.filename.trim());
   if (!ALLOWED_EXTENSIONS.has(ext)) {
     return { ok: false, snippets: [], errors: [], rejectedReason: "Unsupported file extension" };
   }
-  if (!Number.isFinite(input.byteLength) || input.byteLength <= 0 || input.byteLength > MAX_INTAKE_BYTES) {
-    return { ok: false, snippets: [], errors: [], rejectedReason: "File size exceeds 256 KiB safety limit" };
+  const actualByteLength = new TextEncoder().encode(input.content).byteLength;
+  if (!Number.isSafeInteger(input.byteLength) || input.byteLength <= 0 ||
+      actualByteLength !== input.byteLength || actualByteLength > MAX_INTAKE_BYTES) {
+    return { ok: false, snippets: [], errors: [], rejectedReason: "File size is invalid or exceeds 256 KiB safety limit" };
   }
 
   let text = input.content.replace(/^\uFEFF/, "");
@@ -43,18 +48,23 @@ export function ingestExpertTranscriptFile(input: {
       if (!Array.isArray(parsed)) {
         return { ok: false, snippets: [], errors: [], rejectedReason: "JSON intake must be an array of transcript lines" };
       }
-      text = parsed
-        .map((item) => {
-          if (typeof item === "string") return item;
-          if (item && typeof item === "object" && "text" in item) {
-            const rec = item as { speaker?: unknown; text?: unknown };
-            const rawSpeaker = typeof rec.speaker === "string" && rec.speaker.trim() ? rec.speaker.trim().toLowerCase() : "expert";
-            return `[${rawSpeaker}] ${String(rec.text ?? "")}`;
-          }
-          return "";
-        })
-        .filter(Boolean)
-        .join("\n");
+      const lines: string[] = [];
+      for (const item of parsed) {
+        if (typeof item === "string") {
+          lines.push(item);
+          continue;
+        }
+        if (!item || typeof item !== "object" || Array.isArray(item) ||
+            !("speaker" in item) || !("text" in item)) {
+          return { ok: false, snippets: [], errors: [], rejectedReason: "Every JSON transcript item requires explicit speaker and text fields" };
+        }
+        const record = item as { speaker?: unknown; text?: unknown };
+        if (typeof record.speaker !== "string" || !record.speaker.trim() || typeof record.text !== "string") {
+          return { ok: false, snippets: [], errors: [], rejectedReason: "Every JSON transcript item requires a non-empty speaker and string text" };
+        }
+        lines.push(`[${record.speaker.trim().toLowerCase()}] ${record.text}`);
+      }
+      text = lines.join("\n");
     } catch {
       return { ok: false, snippets: [], errors: [], rejectedReason: "Invalid JSON transcript file" };
     }
