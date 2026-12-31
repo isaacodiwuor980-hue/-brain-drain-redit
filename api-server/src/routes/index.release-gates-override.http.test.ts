@@ -228,18 +228,6 @@ describe("central root router source-owned release gates under simulated env + D
           body: JSON.stringify({ requestId: "00000000-0000-4000-8000-000000000001" }),
         },
       },
-      {
-        path: "/moderation/posts/post-1/decision",
-        init: {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            decision: "visible",
-            reasonCode: "approved",
-            requestId: "00000000-0000-4000-8000-000000000001",
-          }),
-        },
-      },
       { path: "/comments/comment-1/vote", expectedCode: "COMMENT_VOTING_DISABLED" },
       {
         path: "/comments/comment-1/vote",
@@ -489,6 +477,15 @@ describe("central root router source-owned release gates under simulated env + D
         code: reqSpec.expectedCode ?? "FEATURE_DISABLED",
       });
     }
+
+    // Moderation is switched on, and only a listed moderator gets past it.
+    const decision = await fetch(`${baseUrl}/api/moderation/posts/post-1/decision`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ decision: "visible", reasonCode: "approved", requestId: "00000000-0000-4000-8000-000000000001" }),
+    });
+    expect(decision.status).toBe(403);
+    expect(await decision.json()).toMatchObject({ code: "MODERATOR_REQUIRED" });
 
     expect(db.get).not.toHaveBeenCalled();
     expect(db.getOne).not.toHaveBeenCalled();

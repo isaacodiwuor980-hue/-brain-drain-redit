@@ -7,7 +7,7 @@
  * maps outcomes. No client-supplied actor identity is accepted.
  *
  * Like every shared-content write path, it stays behind the frozen
- * `postModerationOperations` release gate: the code is ready and tested, the
+ * `ownPostRemoval` release gate: the code is ready and tested, the
  * surface is off until the owner opens the gate.
  */
 import { Router, type IRouter } from "express";
@@ -44,7 +44,7 @@ router.post(
   requireMappedIdentity,
   (_req, res, next) => {
     res.setHeader("Cache-Control", "no-store");
-    if (!CONTENT_RELEASE_GATES.postModerationOperations || !config.features.postModerationEnabled) {
+    if (!CONTENT_RELEASE_GATES.ownPostRemoval || !config.features.postModerationEnabled) {
       res.status(404).json({ error: "Content removal is disabled", code: "FEATURE_DISABLED" });
       return;
     }

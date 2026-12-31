@@ -718,3 +718,9 @@ This section supersedes earlier dated status statements below where branch, data
 - [x] `npm audit` reports 0 vulnerabilities (`ws` updated; `glob` under `@sentry/bundler-plugins` overridden to 15). This audit had failed CI on this branch since 29 December.
 - [x] The Settings browser test now expects "Partially enabled", matching the owner-enabled shared posts.
 - [ ] Before this branch merges: post moderation is off (`postModerationOperations`, `SUPABASE_POST_MODERATION_ENABLED`, `moderation_v1`), so a reported post cannot be hidden; user blocking is off too. Owner decision.
+
+## 31 December 2026 — moderation switched on and merge to `main` (owner request)
+
+- [x] Post moderation on: source gate, `SUPABASE_POST_MODERATION_ENABLED`, and the `moderation_v1` flag on primary. Moderators are the `ADMIN_EMAILS` list. Author self-removal keeps its own gate, off (`remove_own_post_v1` is not installed).
+- [ ] `no_self_votes_v1` and `match_preferences_v1` are still unapplied (tool confirmation unanswered again). The API refuses self-votes without the trigger; saving match languages does not work yet.
+- [ ] Merged with user blocking still off.
