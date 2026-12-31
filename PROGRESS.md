@@ -666,3 +666,11 @@ This section supersedes earlier dated status statements below where branch, data
 - [x] **Cloudflare Workers Free DO cleanup bound (`worker/rate-limit-counter.ts`, `worker/rate-limit-counter.test.ts`):** Bounded per-`/consume` cleanup and added shared-store call-count tests.
 - [x] **Worker L-1 logging parity & Supabase error-body consolidation (`api-server/src/lib/request-logging.ts`, `api-server/src/app.ts`):** Unified fail-closed `503` warning logs and `parseSupabaseErrorBody`.
 - [x] **Eliminated `react-hooks/set-state-in-effect` warnings & added Cloudflare DO benchmark (`lib/practice-scenario.ts`, `hooks/use-daily-challenges.ts`, `feed/DailyChallengesSection.tsx`, `scripts/cloudflare-capacity-benchmark.ts`, `docs/CLOUDFLARE_RUNTIME.md`):** Reconciled with `origin/main` PR #155 follow-up fixes while retaining zero lint warnings and default-off release interlocks.
+
+
+## 29 December 2026 — profile, comment-vote and Circle hardening confirmed in integration candidate
+
+- [x] The first-login profile race fix from superseded PR #164 is present in PR #159: profile creation uses a plain insert and reads back the authoritative row after a duplicate-key race, preventing initialization defaults from overwriting saved profile details. The integration branch includes the focused HTTP regression test.
+- [x] The disabled-vote defense-in-depth checks from PR #164 are present in the integration branch: comment vote and classification mutation lifecycles check the release gate before optimistic cache writes and again before local persistence/analytics. The existing regression suite pins the disabled behaviour.
+- [x] The shared Circle settings permission checks from PR #164 are present in the integration branch, including mutation-level checks for shared Circle details, charter, privacy and tags.
+- [x] These changes are part of PR #159 head `89af5c5f56238929317e6805b80abf190b0c1704`, whose exact-head CI run `52486189744` passed all 8 jobs. PR #164 is therefore superseded for these code changes; no migration, feature-gate change, production setting or deployment is required to carry them forward.
