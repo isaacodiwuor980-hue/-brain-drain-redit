@@ -7,7 +7,7 @@
 //   k6 run -e STAGE=stress scripts/load-test.js      # 5,000 VUs
 //   k6 run -e STAGE=spike  scripts/load-test.js      # 0 → 20,000 VUs instantly
 //   k6 run -e STAGE=soak   scripts/load-test.js      # 2,000 VUs for 1 hour
-//   k6 run -e BASE_URL=https://mindspool.app -e STAGE=spike scripts/load-test.js
+//   k6 run -e BASE_URL=https://example.com -e STAGE=spike scripts/load-test.js
 //
 // ── What this models (the product's real traffic mix) ──────────────────────
 //   80%  READ      feed browsing + graph/brain browsing + health probes

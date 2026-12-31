@@ -6,8 +6,8 @@
   NODE_VERSION = "22"
   BASE_PATH = "/"
   # OWASP host-header hardening: canonical/SEO SSR output (sitemap.xml,
-  # llms.txt, /data-quality) uses this origin instead of the request Host.
-  CANONICAL_ORIGIN = "https://mindspool.app"
+  # llms.txt, /data-quality) uses CANONICAL_ORIGIN, when set, instead of the
+  # request Host. Set it once the production domain is owned.
 
 [functions]
   directory = "netlify/functions"
