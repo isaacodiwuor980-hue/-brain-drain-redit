@@ -702,3 +702,12 @@ This section supersedes earlier dated status statements below where branch, data
 - [x] Added a focused HTTP regression in `api-server/src/routes/me.http.test.ts`; it failed against the old upsert by reproducing that overwrite and passes with the fix.
 - [x] Verification: focused profile/auth selection **6 files / 50 tests passed**; full suite **557 files / 3,052 tests passed**; lint, typecheck, build, security audit, and RPC contract audit passed. No migration, connected data mutation, deployment, or release-gate change was made.
 - [ ] Keep the dark-gated mutual-match schema compatibility review separate until the live schema and consent/tag-write behavior are reconciled; no schema or feature flag was changed here.
+
+## 31 December 2026 — owner-approved migration window (primary `reemwkxwtchqsjjmtjuh`), partly applied
+
+- [x] Applied and verified read-only: `profile_label_settings_v1`, `personality_results_v1`, `post_reports_v1`, `publish_public_posts_v1`. The publish update touched no existing row (the 16 pending posts are all private).
+- [ ] `no_self_votes_v1` NOT applied: the database does not yet block self-votes. The owner runs the file in the Supabase SQL editor, or explicitly approves another route.
+- [ ] `match_preferences_v1` NOT applied: saving match languages / friendship DNA cannot work until it is.
+- Note: both unapplied files hung on an unanswered tool confirmation. Cause not established; they are the only two of the six with `DROP TRIGGER` and `REVOKE ... FROM service_role`. A reworded retry of `no_self_votes_v1` was blocked by the auto-mode permission check and nothing was applied; both source files are unchanged.
+- [x] Advisors after the window: no security errors; `rls_enabled_no_policy` (INFO, server-only tables) and leaked-password protection off (WARN, owner setting). Performance: INFO only (one unindexed FK on `post_reports.resolved_by`, unused indexes).
+- [ ] The backup/restore precondition in AGENTS.md §2 was not evidenced for this window.
