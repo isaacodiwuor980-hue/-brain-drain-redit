@@ -3,6 +3,8 @@ import { handleAsNodeRequest } from "cloudflare:node";
 import { buildCspReportOnly, createCspNonce, injectStyleNonces } from "../lib/csp";
 import { renderDataQualityPage } from "../lib/data-quality-page";
 import { safeRequestOrigin } from "../lib/request-origin";
+import { isPrivateBuildArtifact } from "../lib/static-artifact-policy";
+import { isMissingAssetRequest } from "../lib/static-fallback-policy";
 import { createWorkerRateLimitStore } from "./rate-limit-store";
 import { createTrustedApiRequest } from "./request-security";
 
@@ -46,9 +48,19 @@ export const WORKER_ENV_KEYS = [
   "TSRG_CURSOR_SECRET",
   "CIRCLE_INVITATION_TOKEN_SECRET",
   "ADMIN_EMAILS",
+  "PHONE_HASH_SECRET",
+  "SMS_PROVIDER_URL",
+  "SMS_PROVIDER_TOKEN",
+  "EMAIL_PROVIDER_URL",
+  "EMAIL_PROVIDER_TOKEN",
   "SENTRY_DSN",
   "SENTRY_RELEASE",
   "MAINTENANCE_MODE",
+  "PHONE_HASH_SECRET",
+  "SMS_PROVIDER_URL",
+  "SMS_PROVIDER_TOKEN",
+  "EMAIL_PROVIDER_URL",
+  "EMAIL_PROVIDER_TOKEN",
   "SUPABASE_POST_MODERATION_ENABLED",
   "SUPABASE_TSRG_SNAPSHOT_CANDIDATES_ENABLED",
   "SUPABASE_SHARED_POSTS_ENABLED",
@@ -187,7 +199,8 @@ function getSupabaseOrigin(env: WorkerEnv): string {
 }
 
 function buildHtmlCsp(env: WorkerEnv): string {
-  const connect = ["'self'", getSupabaseOrigin(env)].filter(Boolean);
+  const supabaseOrigin = getSupabaseOrigin(env);
+  const connect = supabaseOrigin ? ["'self'", supabaseOrigin, "https://api.pwnedpasswords.com"] : ["'self'"];
   return [
     "default-src 'self'",
     "script-src 'self'",
@@ -233,7 +246,7 @@ function withSecurityHeaders(
   });
 }
 
-function sitemapResponse(origin: string, env: WorkerEnv): Response {
+function sitemapResponse(origin: string, env: WorkerEnv, method: string): Response {
   const now = new Date().toISOString().slice(0, 10);
   const pages = [
     { loc: "/", priority: "1.0", changefreq: "hourly" },
@@ -244,7 +257,7 @@ function sitemapResponse(origin: string, env: WorkerEnv): Response {
 ${pages.map((page) => `  <url>\n    <loc>${origin}${page.loc}</loc>\n    <lastmod>${now}</lastmod>\n    <changefreq>${page.changefreq}</changefreq>\n    <priority>${page.priority}</priority>\n  </url>`).join("\n")}
 </urlset>`;
   return withSecurityHeaders(
-    new Response(xml, {
+    new Response(method === "HEAD" ? null : xml, {
       headers: {
         "Content-Type": "application/xml; charset=utf-8",
         "Cache-Control": "no-cache, no-store, must-revalidate",
@@ -254,7 +267,7 @@ ${pages.map((page) => `  <url>\n    <loc>${origin}${page.loc}</loc>\n    <lastmo
   );
 }
 
-function llmsResponse(origin: string, env: WorkerEnv): Response {
+function llmsResponse(origin: string, env: WorkerEnv, method: string): Response {
   const body = `# MindSpool
 
 > A social intelligence network for sharing ideas, asking questions, and building practical knowledge together.
@@ -264,7 +277,7 @@ function llmsResponse(origin: string, env: WorkerEnv): Response {
 - ${origin}/data-quality
 `;
   return withSecurityHeaders(
-    new Response(body, {
+    new Response(method === "HEAD" ? null : body, {
       headers: {
         "Content-Type": "text/plain; charset=utf-8",
         "Cache-Control": "no-cache, no-store, must-revalidate",
@@ -274,10 +287,40 @@ function llmsResponse(origin: string, env: WorkerEnv): Response {
   );
 }
 
-function dataQualityResponse(origin: string, env: WorkerEnv): Response {
+function dataQualityResponse(origin: string, env: WorkerEnv, method: string): Response {
   const cspNonce = createCspNonce();
   return withSecurityHeaders(
-    new Response(injectStyleNonces(renderDataQualityPage({ origin }), cspNonce), {
+    new Response(
+      method === "HEAD" ? null : injectStyleNonces(renderDataQualityPage({ origin }), cspNonce),
+      {
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-cache, no-store, must-revalidate",
+        },
+      },
+    ),
+    env,
+    cspNonce,
+  );
+}
+
+async function spaFallbackResponse(request: Request, url: URL, env: WorkerEnv): Promise<Response> {
+  const shell = await env.ASSETS.fetch(new Request(new URL("/", url.origin), { method: "GET" }));
+  if (!shell.ok) {
+    if (request.method === "HEAD") {
+      await shell.body?.cancel?.().catch(() => undefined);
+      return withSecurityHeaders(
+        new Response(null, { status: shell.status, statusText: shell.statusText, headers: shell.headers }),
+        env,
+      );
+    }
+    return withSecurityHeaders(shell, env);
+  }
+  const html = await shell.text();
+  const cspNonce = createCspNonce();
+  return withSecurityHeaders(
+    new Response(request.method === "HEAD" ? null : injectStyleNonces(html, cspNonce), {
+      status: shell.status,
       headers: {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-cache, no-store, must-revalidate",
@@ -315,6 +358,17 @@ function resolveWorkerOrigin(url: URL, env: WorkerEnv): string {
 }
 
 export default {
+  /** Cron: look for brigades and vote rings without waiting for an admin. */
+  async scheduled(_event: unknown, env: WorkerEnv): Promise<void> {
+    const { COORDINATION_SCAN_RELEASE_APPROVED } = await import("../api-server/src/lib/label-release");
+    if (!COORDINATION_SCAN_RELEASE_APPROVED || env.MAINTENANCE_MODE === "true") return;
+    await ensureApiServer(env);
+    const { supabase } = await import("../api-server/src/lib/supabase");
+    if (!supabase.isConfigured()) return;
+    const { runCoordinationScan } = await import("../api-server/src/routes/coordination");
+    await runCoordinationScan();
+  },
+
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     const url = new URL(request.url);
     const isApiPath = url.pathname === "/api" || url.pathname.startsWith("/api/");
@@ -354,10 +408,42 @@ export default {
       }
     }
 
-    if (request.method === "GET") {
-      if (url.pathname === "/sitemap.xml") return sitemapResponse(resolveWorkerOrigin(url, env), env);
-      if (url.pathname === "/llms.txt") return llmsResponse(resolveWorkerOrigin(url, env), env);
-      if (url.pathname === "/data-quality") return dataQualityResponse(resolveWorkerOrigin(url, env), env);
+    if (isPrivateBuildArtifact(url.pathname)) {
+      return withSecurityHeaders(
+        new Response(request.method === "HEAD" ? null : "Not Found", {
+          status: 404,
+          headers: {
+            "Content-Type": "text/plain; charset=utf-8",
+            "Cache-Control": "no-store",
+          },
+        }),
+        env,
+      );
+    }
+
+    if (request.method === "GET" || request.method === "HEAD") {
+      if (url.pathname === "/sitemap.xml") {
+        return sitemapResponse(resolveWorkerOrigin(url, env), env, request.method);
+      }
+      if (url.pathname === "/llms.txt") {
+        return llmsResponse(resolveWorkerOrigin(url, env), env, request.method);
+      }
+      if (url.pathname === "/data-quality") {
+        return dataQualityResponse(resolveWorkerOrigin(url, env), env, request.method);
+      }
+      if (isMissingAssetRequest(url.pathname)) {
+        return withSecurityHeaders(
+          new Response(request.method === "HEAD" ? null : "Not Found", {
+            status: 404,
+            headers: {
+              "Content-Type": "text/plain; charset=utf-8",
+              "Cache-Control": "no-store",
+            },
+          }),
+          env,
+        );
+      }
+      return spaFallbackResponse(request, url, env);
     }
 
     return env.ASSETS.fetch(request);

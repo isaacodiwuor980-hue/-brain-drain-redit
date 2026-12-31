@@ -11,7 +11,7 @@ import router from "./recall";
 const a = "00000000-0000-4000-8000-000000000001", b = "00000000-0000-4000-8000-000000000002";
 const testAuthUid = (value: string) => value === "alice" ? a : value === "bob" ? b : value;
 let server: Server, base: string;
-beforeAll(async () => { const app=express();app.use(express.json());app.use("/api",router);await new Promise<void>(resolve=>{server=app.listen(0,"127.0.0.1",resolve);});const address=server.address();if(!address || typeof address === "string") throw new Error("no port");base=`http://127.0.0.1:${address.port}`; });
+beforeAll(async () => { const app=express();app.use(express.json());app.use("/api",router);await new Promise<void>((resolve, reject) => {server=app.listen(0, "127.0.0.1", (error) => (error ? reject(error) : resolve()));});const address=server.address();if(!address || typeof address === "string") throw new Error("no port");base=`http://127.0.0.1:${address.port}`; });
 afterAll(async()=>{await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));});
 beforeEach(()=>{vi.resetAllMocks();db.isConfigured.mockReturnValue(true);db.insert.mockResolvedValue(undefined);db.get.mockResolvedValue([]);});
 const get=(path:string,user:string)=>fetch(`${base}/api/recall/${path}`,{headers:{"x-synthetic-user":user}});

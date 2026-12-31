@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { getVerifiedAuthToken } from "@/lib/verified-auth-token";
 import { useAuth } from "@/components/auth/AuthContext";
 import { env } from "@/lib/env";
+import { fetchWithTimeout } from "@/lib/fetch-timeout";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 
 export interface UserSearchResult {
@@ -42,7 +43,7 @@ function useSetFollowState(following: boolean) {
         throw new Error("Following is not enabled on this deployment.");
       }
       const token = await getVerifiedAuthToken(ownerId);
-      const res = await fetch(`${env.apiBaseUrl}/api/discover/follow`, {
+      const res = await fetchWithTimeout(`${env.apiBaseUrl}/api/discover/follow`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -90,12 +91,13 @@ export function useFollowingUsers() {
   const ownerId = user?.uid ?? user?.id ?? null;
   const query = useQuery<UserSearchResult[]>({
     queryKey: ["following", ownerId ?? "signed-out"],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       if (guest) return [];
       const token = await getVerifiedAuthToken(ownerId);
-      const response = await fetch(`${env.apiBaseUrl}/api/discover/following`, {
+      const response = await fetchWithTimeout(`${env.apiBaseUrl}/api/discover/following`, {
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",
+        signal,
       });
       if (!response.ok) {
         const payload = await response.json().catch(() => null) as { error?: string; code?: string } | null;
@@ -133,14 +135,14 @@ export function useUserSearch(query: string) {
   const shouldQuery = debounced.length >= USER_SEARCH_MIN_LENGTH;
   return useQuery<UserSearchResult[]>({
     queryKey: ["user-search", debounced],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       if (!shouldQuery) return [];
       if (!env.apiEnabled) {
         throw new Error("People search is unavailable in this build.");
       }
-      const res = await fetch(
+      const res = await fetchWithTimeout(
         `${env.apiBaseUrl}/api/discover/search-users?q=${encodeURIComponent(debounced)}`,
-        { cache: "no-store" },
+        { cache: "no-store", signal },
       );
       if (!res.ok) {
         const payload = await res.json().catch(() => null) as { error?: string } | null;

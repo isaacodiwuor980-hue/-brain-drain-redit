@@ -1,6 +1,8 @@
 import { Router, type IRouter, type Request, type RequestHandler } from "express";
 import { z } from "zod";
 import { supabase, SupabaseError } from "../lib/supabase";
+import { getAllRows } from "../lib/supabase-pages";
+import { voterStanding } from "../../../lib/tsrg/voter-standing";
 import { config } from "../lib/config";
 import { authorizePostAccess, filterBlockedAuthorRows } from "../lib/content-authorization";
 import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
@@ -15,7 +17,7 @@ import { isFeedCursor, isFeedCursorTimestamp, type FeedCursor } from "../../../l
 // isolation and writer inventory are verified. RLS does not protect service-role
 // reads, and the current posts schema has no visibility column or block table.
 // Chronological ordering is not a safe fallback until those protections exist.
-const SHARED_POST_FEED_READ_RELEASE_APPROVED = false;
+const SHARED_POST_FEED_READ_RELEASE_APPROVED = true;
 
 // TSRG remains a separate, stricter release gate and cannot override the
 // shared-content privacy interlock above.
@@ -237,12 +239,11 @@ router.get("/feed", (_req, res, next) => { res.setHeader("Cache-Control", "no-st
       const follows = await supabase.get<{ following_id: string }>("user_follows", {
         select: "following_id",
         filters: { follower_id: `eq.${mappedUserId}` },
-        limit: 501,
+        // Someone who follows more than this sees their 500 latest follows,
+        // rather than losing the feed altogether.
+        order: { column: "created_at", ascending: false },
+        limit: 500,
       });
-      if (follows.length > 500) {
-        res.status(503).json({ error: "Following graph exceeds supported size", code: "FOLLOW_GRAPH_TOO_LARGE" });
-        return;
-      }
       const followedIds = follows.map((row) => row.following_id);
       if (followedIds.some((id) =>
         typeof id !== "string" ||
@@ -573,6 +574,78 @@ export async function fetchAuthorizedFollowingPage(
   };
 }
 
+const CIRCLE_PAGE_SIZE = 30;
+
+/** Newest posts of one Circle that this viewer may read. Every row goes through
+ *  the same block, moderation and membership checks as the rest of the feed. */
+export async function fetchAuthorizedCirclePosts(
+  circleId: string,
+  mappedViewerId: string,
+): Promise<Record<string, unknown>[]> {
+  const rows = await supabase.get<PostRow>("posts", {
+    select: `
+      id,user_id,topic_id,content,post_type,event,media_urls,brain_id,
+      repost_count,created_at,comment_count,visibility,
+      topic:topics(name),
+      author:profiles(display_name,avatar_url)
+    `,
+    filters: { community_id: `eq.${circleId}`, visibility: "eq.circle" },
+    order: [{ column: "created_at", ascending: false }, { column: "id", ascending: true }],
+    limit: CIRCLE_PAGE_SIZE,
+  });
+  const allowed = await filterAuthorizedFeedRows(rows, mappedViewerId, true);
+  const repostsByPost = await loadRepostCounts(allowed.map((row) => row.id));
+  return renderFeedPosts({
+    posts: allowed.map((row) => serializeFeedPost(row, false)),
+    hasMore: false,
+    repostsByPost,
+    nextCursor: null,
+  });
+}
+
+router.get(
+  "/communities/:id/posts",
+  (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
+  optionalAuth,
+  async (req, res) => {
+    const circleId = z.string().regex(/^[A-Za-z0-9_-]{1,120}$/).safeParse(req.params.id);
+    if (!circleId.success) {
+      res.status(400).json({ error: "Invalid Circle", code: "INVALID_CIRCLE" });
+      return;
+    }
+    // Same source approval as the shared feed: a flag alone never opens it.
+    if (!SHARED_POST_FEED_READ_RELEASE_APPROVED || !CONTENT_RELEASE_GATES.sharedCircles ||
+        !config.features.sharedPostsEnabled || !config.features.sharedCommunitiesEnabled) {
+      res.status(404).json({ error: "Shared Circle posts are disabled", code: "FEATURE_DISABLED" });
+      return;
+    }
+    if (!req.auth?.uid) {
+      res.status(401).json({ error: "Authentication required", code: "AUTH_REQUIRED" });
+      return;
+    }
+    try {
+      for (const name of ["shared_posts_v1", "shared_communities_v1"]) {
+        const flag = await supabase.getOne<{ enabled: boolean }>("server_feature_flags", {
+          select: "enabled",
+          filters: { name: `eq.${name}` },
+        });
+        if (flag?.enabled !== true) {
+          res.status(404).json({ error: "Shared Circle posts are disabled", code: "FEATURE_DISABLED" });
+          return;
+        }
+      }
+      const viewerId = await lookupMappedIdentity(req.auth.uid);
+      if (!viewerId) {
+        res.status(403).json({ error: "Identity mapping required", code: "IDENTITY_MAPPING_REQUIRED" });
+        return;
+      }
+      res.json({ posts: await fetchAuthorizedCirclePosts(circleId.data, viewerId) });
+    } catch {
+      res.status(502).json({ error: "Circle posts unavailable", code: "CIRCLE_POSTS_UNAVAILABLE" });
+    }
+  },
+);
+
 async function filterAuthorizedFeedRows(
   rows: PostRow[],
   mappedViewerId: string | null,
@@ -623,8 +696,40 @@ async function filterAuthorizedFeedRows(
   return verified;
 }
 
+/** Ranking looks at this many of the newest posts at once, not just one screen. */
+const TSRG_WINDOW = 100;
+const UUID_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+interface TsrgReactionRow {
+  id?: string;
+  target_id: string;
+  user_id: string;
+  reaction_type: "upvote" | "downvote";
+  tier: "mouth" | "lunch" | "house" | "life";
+}
+
+/** Account age and verified status for every voter, read from the server only. */
+async function loadVoterStanding(voterIds: string[], now: number) {
+  const createdAt = new Map<string, number>();
+  if (!voterIds.length) return (id: string) => voterStanding(createdAt.get(id), false, now);
+  for (let i = 0; i < voterIds.length; i += 200) {
+    const chunk = voterIds.slice(i, i + 200);
+    const rows = await supabase.get<{ id: string; created_at: string }>("profiles", {
+      select: "id,created_at",
+      filters: { id: `in.(${chunk.map((id) => `"${id}"`).join(",")})` },
+      limit: chunk.length,
+    });
+    for (const row of rows) createdAt.set(row.id, Date.parse(row.created_at));
+  }
+  const experts = await getAllRows<{ user_id: string }>("experts", {
+    select: "user_id", filters: { credential_status: "eq.verified" }, order: { column: "id" },
+  });
+  const verified = new Set(experts.map((row) => row.user_id));
+  return (id: string) => voterStanding(createdAt.get(id), verified.has(id), now);
+}
+
 /**
- * Rank one cursor-bounded candidate page using server-owned signals only.
+ * Rank one cursor-bounded candidate window using server-owned signals only.
  * Central authorization (`get_tsrg_feed_candidates_v1`) runs BEFORE candidate
  * reads and ranking; personalization reads respect `feed_personalization_preferences`.
  * Vote aggregates are read in memory and never included in the client payload.
@@ -641,28 +746,25 @@ export async function fetchTsrgFeedPage(
   }
 
   const mappedViewerId = req.auth?.uid ? await lookupMappedIdentity(req.auth.uid) : null;
-  const page = await fetchAuthorizedTsrgCandidatePage(mappedViewerId, topic, limit, cursor);
+  // The whole window is returned in ranked order; the cursor then continues
+  // after the oldest post in it, so nothing is repeated or skipped.
+  const page = await fetchAuthorizedTsrgCandidatePage(mappedViewerId, topic, Math.max(limit, TSRG_WINDOW), cursor);
   const ids = page.posts.map((row) => String(row.id));
   if (!ids.length) return page;
   const idList = `in.(${ids.map((id) => `"${id}"`).join(",")})`;
 
   const [reactionRows, coordinationSignalRows] = await Promise.all([
-    supabase.get<{
-      target_id: string;
-      user_id: string;
-      reaction_type: "upvote" | "downvote";
-      tier: "mouth" | "lunch" | "house" | "life";
-    }>("reactions", {
-      select: "target_id,user_id,reaction_type,tier",
+    // Every vote is read in pages; past the cap this throws and the feed
+    // falls back to chronological order.
+    getAllRows<TsrgReactionRow>("reactions", {
+      select: "id,target_id,user_id,reaction_type,tier",
       filters: {
         target_type: "eq.post",
         target_id: idList,
         reaction_type: "in.(upvote,downvote)",
         reaction_tier_source: "eq.explicit_choice",
       },
-      // 999 is intentionally below the typical PostgREST hard cap. At the cap
-      // we cannot prove we received every explicit vote, so ranking falls back.
-      limit: 999,
+      order: { column: "id" },
     }),
     supabase.get<{
       post_id: string;
@@ -677,12 +779,17 @@ export async function fetchTsrgFeedPage(
     }),
   ]);
 
-  if (reactionRows.length >= 999) throw new SupabaseError("TSRG vote aggregate cap reached", 503);
   const idSet = new Set(ids);
-  const votes: LiveTsrgVote[] = reactionRows.map((row) => {
+  // A vote written while paging can repeat a row; that is not a second vote.
+  const rowsById = [...new Map(reactionRows.map((row, i) => [row.id ?? String(i), row])).values()];
+  const now = Date.now();
+  const standingOf = await loadVoterStanding(
+    [...new Set(rowsById.map((row) => row.user_id).filter((id) => UUID_ID.test(id)))], now,
+  );
+  const votes: LiveTsrgVote[] = rowsById.map((row) => {
     if (
       !idSet.has(row.target_id) ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(row.user_id) ||
+      !UUID_ID.test(row.user_id) ||
       (row.reaction_type !== "upvote" && row.reaction_type !== "downvote") ||
       !["mouth", "lunch", "house", "life"].includes(row.tier)
     ) throw new SupabaseError("Invalid TSRG vote aggregate row", 503);
@@ -691,6 +798,7 @@ export async function fetchTsrgFeedPage(
       voterId: row.user_id,
       direction: row.reaction_type === "upvote" ? "agree" : "disagree",
       tier: row.tier,
+      ...standingOf(row.user_id),
     };
   });
 
@@ -719,7 +827,6 @@ export async function fetchTsrgFeedPage(
     }
   }
 
-  const now = Date.now();
   const ranked = rankLiveTsrgWindow(
     page.posts.map((post) => {
       const coordinationSignal = coordinationSignals.get(String(post.id));

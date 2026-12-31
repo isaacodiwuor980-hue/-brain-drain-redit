@@ -34,6 +34,7 @@ async function req(method, path, { body, token, headers = {}, raw = false } = {}
       method,
       headers: h,
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(10_000),
     });
   } catch {
     return { status: 0, text: "", json: null };
@@ -133,12 +134,19 @@ await phase("3. no-auth writes → rejected", async () => {
   const post = await req("POST", "/api/posts", { body: { content: "x" } });
   // Shared posts are source-interlocked (requireSharedPosts) — the write is
   // unreachable (404 FEATURE_DISABLED) until the release gate is approved,
-  // which is a stronger containment than a per-request 401.
-  check("POST posts rejected (401/403/404 interlock)", [401, 403, 404].includes(post.status), `got ${post.status}`);
+  // which is a stronger containment than a per-request 401. Never accept an
+  // accidental 404 API_ROUTE_NOT_FOUND as an interlock pass.
+  const isAuthOrInterlock = (r) =>
+    r.status === 401 ||
+    r.status === 403 ||
+    (r.status === 404 && r.json?.code === "FEATURE_DISABLED");
+  check("POST posts rejected (401/403/FEATURE_DISABLED)", isAuthOrInterlock(post), `got ${post.status}`);
   const bt = await req("GET", "/api/discover/by-topics");
-  check("by-topics rejected (401/403/404 interlock)", [401, 403, 404].includes(bt.status), `got ${bt.status}`);
-  const bc = await req("POST", "/api/discover/by-contacts", { body: { hashes: [] } });
-  check("by-contacts rejected (401/403/404 interlock)", [401, 403, 404].includes(bc.status), `got ${bc.status}`);
+  check("by-topics rejected (401/403/FEATURE_DISABLED)", isAuthOrInterlock(bt), `got ${bt.status}`);
+  const flw = await req("POST", "/api/discover/follow", {
+    body: { userId: "00000000-0000-4000-8000-000000000001" },
+  });
+  check("discover/follow rejected (401/403/FEATURE_DISABLED)", isAuthOrInterlock(flw), `got ${flw.status}`);
 });
 
 // ── Phase 4: bad tokens → rejected (never 500/crash) ─────────────────────

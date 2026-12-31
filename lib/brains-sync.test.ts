@@ -10,7 +10,7 @@ const brain = (id: string, overrides: Partial<Brain> = {}): Brain => ({
   description: "",
   root_node_id: null,
   created_at: Date.now(),
-  isPublic: false,
+  repo_status: "private",
   ...overrides,
 });
 

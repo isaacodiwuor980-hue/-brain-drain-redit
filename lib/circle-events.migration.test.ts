@@ -38,7 +38,12 @@ async function createEvent(options: {
     startsAt: options.startsAt ?? defaultStartsAt,
     endsAt: options.endsAt ?? defaultEndsAt,
   };
-  return db.query(
+  return db.query<{
+    event_id: string;
+    title: string;
+    status: string;
+    created_by: string;
+  }>(
     "SELECT * FROM public.create_community_event_v1($1,$2,$3,$4,$5,$6,$7,$8,$9)",
     [
       input.communityId,

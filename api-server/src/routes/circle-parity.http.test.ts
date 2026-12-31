@@ -81,7 +81,7 @@ beforeAll(async () => {
   app.use("/api", circleModerationRouter);
   app.use("/api", circleContentRouter);
   app.use("/api", circlePlatformRouter);
-  await new Promise<void>((resolve) => { server = app.listen(0, "127.0.0.1", resolve); });
+  await new Promise<void>((resolve, reject) => { server = app.listen(0, "127.0.0.1", (error) => (error ? reject(error) : resolve())); });
   const addr = server.address();
   if (!addr || typeof addr === "string") throw new Error("No port");
   baseUrl = `http://127.0.0.1:${addr.port}`;

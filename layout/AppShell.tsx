@@ -17,11 +17,13 @@ import {
   PanelLeftOpen,
   ArrowUp,
   Bookmark,
+  LogIn,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { ConnectionLoader } from "@/components/ui/connection-loader";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { useAuth } from "@/components/auth/AuthContext";
 import { useOnlineStatus } from "@/hooks/use-online-status";
 import { useOfflineSync } from "@/hooks/use-offline-sync";
 import { SyncAttentionNotice } from "./SyncAttentionNotice";
@@ -55,6 +57,8 @@ export function AppShell({ children }: AppShellProps) {
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const closeMobileDrawer = useCallback(() => setIsMobileDrawerOpen(false), []);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const auth = useAuth();
+  const isGuest = Boolean(auth?.isGuest);
   const isOffline = useOnlineStatus() === "offline";
   const { pendingCount, deadLetterCount, isSyncing, storageUnavailable } = useOfflineSync();
 
@@ -131,6 +135,10 @@ export function AppShell({ children }: AppShellProps) {
    */
   const requestNavigation = (href: string, e?: React.MouseEvent): boolean => {
     triggerHaptic("selection");
+    const currentFull = location + (typeof window !== "undefined" ? window.location.search : "");
+    if (href === currentFull) {
+      return true;
+    }
     // Only block navigation if dirty AND the user is on a page with a
     // form (settings or wizard). This prevents the dirty flag from
     // blocking navigation on pages where it doesn't matter.
@@ -304,61 +312,100 @@ export function AppShell({ children }: AppShellProps) {
           <nav className="flex-1 px-2.5 py-1.5 space-y-1 overflow-y-auto overflow-x-hidden scrollbar-none" aria-label="Primary">
             {[...primaryNav, ...secondaryNav].map((item) => {
               const isActive = isNavActive(item.href, location);
-              const linkContent = (
+              const navLink = (
                 <Button
+                  asChild
                   variant="ghost"
-                  aria-current={isActive ? "page" : undefined}
                   className={cn(
                     "w-full transition-all duration-150 rounded-full h-10 text-sm font-medium",
                     isSidebarCollapsed ? "justify-center px-0 w-10 h-10 mx-auto" : "justify-start gap-3.5 px-3.5",
                     isActive ? "bg-foreground/10 text-foreground font-bold" : "text-muted-foreground hover:text-foreground hover:bg-muted/60",
                   )}
                 >
-                  <item.icon className={cn("shrink-0", isSidebarCollapsed ? "w-5 h-5" : "w-4.5 h-4.5", isActive ? "stroke-[2.5]" : "stroke-[2]")} />
-                  {!isSidebarCollapsed && <span className="truncate text-sm">{item.label}</span>}
+                  <Link
+                    href={item.href}
+                    aria-current={isActive ? "page" : undefined}
+                    onClick={(e) => handleLinkClick(item.href, e)}
+                    onMouseEnter={() => prefetchRoute(item.href)}
+                  >
+                    <item.icon className={cn("shrink-0", isSidebarCollapsed ? "w-5 h-5" : "w-4.5 h-4.5", isActive ? "stroke-[2.5]" : "stroke-[2]")} />
+                    {!isSidebarCollapsed && <span className="truncate text-sm">{item.label}</span>}
+                  </Link>
                 </Button>
               );
 
               return isSidebarCollapsed ? (
                 <Tooltip key={item.href}>
-                  <TooltipTrigger asChild>
-                    <Link href={item.href} onClick={(e) => handleLinkClick(item.href, e)} onMouseEnter={() => prefetchRoute(item.href)} className="block w-full">{linkContent}</Link>
-                  </TooltipTrigger>
+                  <TooltipTrigger asChild>{navLink}</TooltipTrigger>
                   <TooltipContent side="right" className="font-medium">{item.label}</TooltipContent>
                 </Tooltip>
               ) : (
-                <Link key={item.href} href={item.href} onClick={(e) => handleLinkClick(item.href, e)} onMouseEnter={() => prefetchRoute(item.href)} className="block w-full">{linkContent}</Link>
+                <div key={item.href} className="w-full">{navLink}</div>
               );
             })}
           </nav>
 
           {/* Account links pinned to the bottom - Compact and Short */}
           <nav className="px-2.5 pb-3 pt-1.5 space-y-1 border-t border-border/40" aria-label="Account">
+            {isGuest && auth?.openSignIn && (
+              isSidebarCollapsed ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="default"
+                      size="icon"
+                      onClick={() => auth.openSignIn?.()}
+                      aria-label="Sign in"
+                      className="w-10 h-9 mx-auto flex items-center justify-center rounded-full"
+                    >
+                      <LogIn className="w-4 h-4" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="right" className="font-medium">Sign in</TooltipContent>
+                </Tooltip>
+              ) : (
+                <Button
+                  type="button"
+                  variant="default"
+                  onClick={() => auth.openSignIn?.()}
+                  className="w-full justify-start gap-3.5 px-3.5 rounded-full h-9 text-xs font-semibold mb-1"
+                >
+                  <LogIn className="w-4 h-4 shrink-0" />
+                  <span className="truncate">Sign in</span>
+                </Button>
+              )
+            )}
             {accountNav.map((item) => {
               const isActive = isNavActive(item.href, location);
-              const linkContent = (
+              const navLink = (
                 <Button
+                  asChild
                   variant="ghost"
-                  aria-current={isActive ? "page" : undefined}
                   className={cn(
                     "w-full transition-all duration-150 rounded-full h-9 text-xs font-medium",
                     isSidebarCollapsed ? "justify-center px-0 w-10 h-9 mx-auto" : "justify-start gap-3.5 px-3.5",
                     isActive ? "bg-foreground/10 text-foreground font-bold" : "text-muted-foreground hover:text-foreground hover:bg-muted/60",
                   )}
                 >
-                  <item.icon className={cn("shrink-0 w-4 h-4", isActive && "stroke-[2.5]")} />
-                  {!isSidebarCollapsed && <span className="truncate text-xs">{item.label}</span>}
+                  <Link
+                    href={item.href}
+                    aria-current={isActive ? "page" : undefined}
+                    onClick={(e) => handleLinkClick(item.href, e)}
+                    onMouseEnter={() => prefetchRoute(item.href)}
+                  >
+                    <item.icon className={cn("shrink-0 w-4 h-4", isActive && "stroke-[2.5]")} />
+                    {!isSidebarCollapsed && <span className="truncate text-xs">{item.label}</span>}
+                  </Link>
                 </Button>
               );
               return isSidebarCollapsed ? (
                 <Tooltip key={item.href}>
-                  <TooltipTrigger asChild>
-                    <Link href={item.href} onClick={(e) => handleLinkClick(item.href, e)} onMouseEnter={() => prefetchRoute(item.href)} className="block w-full">{linkContent}</Link>
-                  </TooltipTrigger>
+                  <TooltipTrigger asChild>{navLink}</TooltipTrigger>
                   <TooltipContent side="right" className="font-medium">{item.label}</TooltipContent>
                 </Tooltip>
               ) : (
-                <Link key={item.href} href={item.href} onClick={(e) => handleLinkClick(item.href, e)} onMouseEnter={() => prefetchRoute(item.href)} className="block w-full">{linkContent}</Link>
+                <div key={item.href} className="w-full">{navLink}</div>
               );
             })}
 
@@ -383,7 +430,7 @@ export function AppShell({ children }: AppShellProps) {
       {/* Main Content */}
       <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col min-w-0 bg-background overflow-x-hidden outline-none pt-[env(safe-area-inset-top)] pb-[calc(5rem+env(safe-area-inset-bottom))] md:pt-0 md:pb-0">
         <SyncAttentionNotice count={deadLetterCount} storageUnavailable={storageUnavailable} />
-        {/* Mobile Top Bar — phone-only header with logo + create button.
+        {/* Mobile Top Bar — phone-only header with the logo. Creating lives in the bottom bar.
             Desktop has its own sidebar; this gives phone users a recognizable
             top bar and pushes content below the iOS notch / Dynamic Island
             via the safe-area padding on <main>. */}
@@ -397,20 +444,27 @@ export function AppShell({ children }: AppShellProps) {
             <Brain className="h-5 w-5 text-primary" aria-hidden />
             <span className="text-base tracking-tight">MindSpool</span>
           </Link>
-          <div className="flex items-center gap-1">
-            <CreateMenu variant="compact" placement="bottom" onNavigate={navigate} />
-          </div>
+          {isGuest && auth?.openSignIn && (
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => auth.openSignIn?.()}
+              className="h-8 rounded-full px-3 text-xs font-semibold"
+            >
+              Sign in
+            </Button>
+          )}
         </div>
 
         {/* Easy back navigation for nested mission routes. Legacy topic routes now redirect to Circles. */}
         {location.startsWith("/missions/") && location !== "/missions" && (
           <header className="sticky top-0 z-20 w-full bg-background/80 backdrop-blur-md border-b border-border/40 py-2 px-4 flex items-center h-14">
-            <Link href="/missions" onClick={(e) => handleLinkClick("/missions", e)}>
-              <Button variant="ghost" size="sm" className="gap-2 -ml-2 text-muted-foreground hover:text-foreground">
+            <Button asChild variant="ghost" size="sm" className="gap-2 -ml-2 text-muted-foreground hover:text-foreground">
+              <Link href="/missions" onClick={(e) => handleLinkClick("/missions", e)}>
                 <ArrowLeft className="w-4 h-4" />
                 <span>Back to Missions</span>
-              </Button>
-            </Link>
+              </Link>
+            </Button>
           </header>
         )}
 
@@ -476,6 +530,7 @@ export function AppShell({ children }: AppShellProps) {
       {/* Back to Top floating action for effortless navigation */}
       {showBackToTop && (
         <button
+          type="button"
           onClick={scrollToTop}
           aria-label="Scroll back to top"
           className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:bottom-8 right-4 z-40 p-2.5 rounded-full bg-primary text-primary-foreground shadow-lg shadow-primary/20 hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer flex items-center justify-center animate-in fade-in zoom-in-90"

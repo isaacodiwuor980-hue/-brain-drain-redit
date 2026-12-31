@@ -107,3 +107,11 @@ describe("sanitizeHtml (B2 XSS fix)", () => {
     expect(out).not.toContain("script");
   });
 });
+
+describe("sanitizeHtml overlay", () => {
+  it("drops class so a note cannot cover the app with a fake sign-in link", () => {
+    const out = sanitizeHtml('<div class="fixed inset-0 z-50"><a class="block h-full" href="https://evil.example">Sign in</a></div>');
+    expect(out).not.toContain("class=");
+    expect(out).toContain("Sign in");
+  });
+});

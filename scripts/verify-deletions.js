@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 /** Verify deletion candidates have zero live references. Read-only. */
-const fs = require("fs");
-const path = require("path");
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const ROOT = "/home/z/my-project/BRAIN-DRAIN-latest-";
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, "..");
 const skip = ["node_modules", ".git", "dist", "mockup-sandbox", ".vite"];
 const srcExts = [".ts", ".tsx", ".js", ".mjs", ".cjs", ".html", ".sh", ".rules"];
 

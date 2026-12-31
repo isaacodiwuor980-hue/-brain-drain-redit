@@ -1403,19 +1403,21 @@ export function BrainDrawer({
               The old code showed hardcoded 128 stars / 34 forks / 56 watching
               which was misleading. Now we show only the real branch count. */}
           <div className="flex flex-wrap items-center gap-4 text-sm text-muted-foreground mb-4 font-medium">
-            <div
-              className="flex items-center gap-1.5 hover:text-foreground cursor-pointer transition-colors"
+            <button
+              type="button"
+              className="flex items-center gap-1.5 hover:text-foreground cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
               onClick={() => setIsBranchManagerOpen(true)}
             >
               <GitBranch className="w-4 h-4" /> {branches.length} branch
               {branches.length === 1 ? "" : "es"}
-            </div>
-            <div
-              className="flex items-center gap-1.5 hover:text-foreground cursor-pointer transition-colors"
+            </button>
+            <button
+              type="button"
+              className="flex items-center gap-1.5 hover:text-foreground cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
               onClick={() => setIsBranchManagerOpen(true)}
             >
               <TagIcon className="w-4 h-4" /> {tags.length} tag{tags.length === 1 ? "" : "s"}
-            </div>
+            </button>
             <div className="flex items-center gap-1.5 text-muted-foreground">
               <Activity className="w-4 h-4" /> {nodes.length} node{nodes.length === 1 ? "" : "s"}
             </div>
@@ -2311,12 +2313,13 @@ function ConnectionsTab({ brain, onUpdated }: { brain: Brain; onUpdated?: () => 
         items: all.filter((item) => isOwnedLocalBrain(item, ownerId) && item.id !== brain.id),
       });
 
-      if (!brain.tags?.length) {
+      const { brainTags, getRelatedBrains } = await import("@/lib/related");
+      const ownTags = brainTags({ tags: brain.tags, category: brain.category });
+      if (!ownTags.length) {
         setRelatedByTagsState({ scopeKey, items: [] });
         return;
       }
-      const { getRelatedBrains } = await import("@/lib/related");
-      const related = await getRelatedBrains(brain.tags, ownerId, brain.id);
+      const related = await getRelatedBrains(ownTags, ownerId, brain.id);
       if (active && activeOwnerRef.current === ownerId) {
         setRelatedByTagsState({ scopeKey, items: related });
       }
@@ -2329,7 +2332,7 @@ function ConnectionsTab({ brain, onUpdated }: { brain: Brain; onUpdated?: () => 
     });
 
     return () => { active = false; };
-  }, [brain.id, brain.tags, ownerId, canEditConnections, scopeKey]);
+  }, [brain.id, brain.tags, brain.category, ownerId, canEditConnections, scopeKey]);
 
   const getOwnedSourceBrain = async (): Promise<Brain> => {
     if (!ownerId || activeOwnerRef.current !== ownerId || !isOwnedLocalBrain(brain, ownerId)) {
@@ -2560,7 +2563,7 @@ function ConnectionsTab({ brain, onUpdated }: { brain: Brain; onUpdated?: () => 
               <div key={item.id} className="p-2 border border-border/50 rounded-lg bg-muted/20">
                 <p className="text-sm font-medium">{item.title}</p>
                 <div className="flex flex-wrap gap-1 mt-1">
-                  {(item.tags ?? []).slice(0, 5).map((tag) => (
+                  {(item.tags?.length ? item.tags : (item.category ?? "").split(",").map((t) => t.trim()).filter(Boolean)).slice(0, 5).map((tag) => (
                     <span key={tag} className="text-[9px] font-mono px-1.5 py-0.5 rounded-full bg-primary/10 text-primary">{tag}</span>
                   ))}
                 </div>
@@ -2570,7 +2573,7 @@ function ConnectionsTab({ brain, onUpdated }: { brain: Brain; onUpdated?: () => 
         </div>
       )}
 
-      {canEditConnections && relatedByTags.length === 0 && (!brain.tags || brain.tags.length === 0) && (
+      {canEditConnections && relatedByTags.length === 0 && !brain.tags?.length && !brain.category?.trim() && (
         <div className="text-center py-8 text-muted-foreground text-sm">
           <TagIcon className="w-8 h-8 mx-auto mb-2 opacity-30" />
           Add tags to this Brain to see tag-based related suggestions.

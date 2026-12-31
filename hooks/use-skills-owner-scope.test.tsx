@@ -50,6 +50,7 @@ async function mountSkills() {
   }
   await act(async () => {
     root.render(<QueryClientProvider client={client}><Probe /></QueryClientProvider>);
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
   return {
     get api() { return api; },
@@ -84,7 +85,9 @@ describe("private skill account isolation", () => {
     ]);
     const mounted = await mountSkills();
     try {
-      await vi.waitFor(() => expect(mounted.api.skills.map((skill) => skill.id)).toEqual(["mine"]));
+      await act(async () => {
+        await vi.waitFor(() => expect(mounted.api.skills.map((skill) => skill.id)).toEqual(["mine"]));
+      });
       expect(m.getAllStrict).toHaveBeenCalledWith("skills");
     } finally {
       await mounted.unmount();

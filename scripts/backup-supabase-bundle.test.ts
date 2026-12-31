@@ -15,7 +15,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createSupabaseBackupBundle, sanitizeAuthSettings } from "./backup-supabase-bundle.mjs";
 
-const tempDirs = [];
+const tempDirs: string[] = [];
 
 function makeMockToolset() {
   const root = mkdtempSync(path.join(tmpdir(), "mindspool-bundle-test-"));
@@ -64,7 +64,8 @@ cat "$input" >> "$output"
 
 afterEach(() => {
   while (tempDirs.length) {
-    rmSync(tempDirs.pop(), { recursive: true, force: true });
+    const dir = tempDirs.pop();
+    if (dir) rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -98,7 +99,8 @@ describe("full Supabase backup bundle (W6)", () => {
     const mediaPayload = Buffer.from("PNG-STORY-MEDIA-BINARY");
     const avatarPayload = Buffer.from("AVATAR-JPEG-BINARY");
 
-    const mockFetch = async (url, init = {}) => {
+    const mockFetch: typeof fetch = async (input, init = {}) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       if (url.endsWith("/storage/v1/bucket")) {
         return new Response(
           JSON.stringify([

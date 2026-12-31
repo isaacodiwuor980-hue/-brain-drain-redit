@@ -53,6 +53,9 @@ describe("profile patch sanitizer", () => {
       personalDetails: { location: "Nairobi" },
       family: { spouse: "Someone" },
       tags: { pets: [] },
+      offersTags: ["math_tutoring"],
+      needsTags: ["math_help"],
+      accessibilityTags: ["daytime_only"],
     };
     for (const key of PROFILE_PATCH_KEYS) {
       const parsed = ProfilePatchSchema.safeParse({ [key]: minimal[key] });
@@ -109,6 +112,24 @@ describe("profile patch sanitizer", () => {
   it("reports empty patches", () => {
     expect(isEmptyProfilePatch(buildProfilePatch({}))).toBe(true);
     expect(isEmptyProfilePatch(buildProfilePatch({ bio: "hi" }))).toBe(false);
+  });
+
+  it("normalizes mutual-match tags to the exact form the matcher compares", () => {
+    const patch = buildProfilePatch({
+      offersTags: ["Math Tutoring", "math tutoring", "Farming"],
+      needsTags: ["  Wholesale Buyer! "],
+      accessibilityTags: ["DAYTIME_ONLY", "!!!"],
+    });
+    expect(patch.offersTags).toEqual(["math_tutoring", "farming"]);
+    expect(patch.needsTags).toEqual(["wholesale_buyer"]);
+    expect(patch.accessibilityTags).toEqual(["daytime_only"]);
+    expect(ProfilePatchSchema.safeParse(patch).success).toBe(true);
+  });
+
+  it("passes an empty tag list through so clearing the field saves", () => {
+    const patch = buildProfilePatch({ offersTags: [] });
+    expect(patch.offersTags).toEqual([]);
+    expect(ProfilePatchSchema.safeParse(patch).success).toBe(true);
   });
 });
 

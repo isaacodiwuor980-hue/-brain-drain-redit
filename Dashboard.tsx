@@ -1,6 +1,8 @@
+import { env } from "@/lib/env";
 import { useEffect, useState } from "react";
 import { useSearch } from "wouter";
-import { Brain, BrainData, Node } from "@/lib/types";
+import { Brain, BrainData, Branch, Node } from "@/lib/types";
+import { idb } from "@/lib/db";
 import { useDatabase } from "@/hooks/use-database";
 import { useToast } from "@/hooks/use-toast";
 import { BrainCard } from "./BrainCard";
@@ -209,7 +211,16 @@ export function Dashboard({
       if (!data || data.brain.localOwnerId !== ownerId) {
         throw new Error("Only a Brain owned by the active account can be forked.");
       }
-      const { brain, nodes } = data;
+      const { brain } = data;
+      // The brain-wide load includes every branch's copies. Fork only the default
+      // branch; a Brain that has never had a branch keeps its unscoped nodes.
+      const branches = await idb.getAllStrict<Branch>("branches");
+      const main = branches.find((b) => b.brain_id === brain.id && b.isMain === true);
+      const snapshot = main
+        ? await idb.readLocalBrainBranchSnapshot<Brain, Branch, Node>(brain.id, main.id, ownerId)
+        : null;
+      const nodes = snapshot ? snapshot.nodes : data.nodes.filter((n) => !n.branch_id);
+      const sourceRootId = snapshot ? snapshot.rootNodeId : brain.root_node_id;
       if (nodes.some((node) => node.localOwnerId !== ownerId || node.brain_id !== brain.id)) {
         throw new Error("The source Brain contains nodes outside the active account.");
       }
@@ -223,6 +234,9 @@ export function Dashboard({
       const newBrain: Brain = {
         ...brainBase,
         id: newBrainId,
+        root_node_id: sourceRootId ?? null,
+        releaseImmutability: false,
+        releasedFingerprint: undefined,
         title: forkTitle.trim(),
         description: `${brain.description || ""}\n\n[Forked from: ${brain.title}]`,
         repo_status: "private",
@@ -280,8 +294,8 @@ export function Dashboard({
 
   return (
     <div className="flex flex-col bg-background h-full w-full">
-      <div className="p-4 border-b border-border/50 bg-card/50 flex justify-between items-center gap-3">
-        <div className="relative flex-1 max-w-sm">
+      <div className="p-4 border-b border-border/50 bg-card/50 flex flex-wrap justify-between items-center gap-3">
+        <div className="relative basis-full sm:basis-0 flex-1 max-w-sm">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <Input 
             value={searchQuery}
@@ -290,16 +304,18 @@ export function Dashboard({
             className="pl-9 h-9"
           />
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
           <Button variant="ghost" size="sm" onClick={() => { if (!window.confirm("Export the active account's browser brains and nodes? Cloud data, other accounts' records, and other local stores are not included; this is not a complete backup.")) return; void exportData().catch(() => toast({ title: "Export failed", description: "Export could not be completed. Check your downloads before retrying.", variant: "destructive" })); }} title="Export local brains" aria-label="Export local brains">
             <Share className="w-4 h-4" />
           </Button>
           <Button variant="ghost" size="sm" onClick={() => setIsImportOpen(true)} title="Import" aria-label="Import brains">
             <Download className="w-4 h-4" />
           </Button>
-          <Button variant="outline" size="sm" onClick={() => setIsSamplesOpen(true)} className="gap-2">
-            <PlayCircle className="w-4 h-4" /> Samples
-          </Button>
+          {env.features.demoContent && (
+            <Button variant="outline" size="sm" onClick={() => setIsSamplesOpen(true)} className="gap-2">
+              <PlayCircle className="w-4 h-4" /> Samples
+            </Button>
+          )}
           <Button size="sm" onClick={() => setIsWizardOpen(true)}>
             <Plus className="w-4 h-4 mr-2" /> New Brain
           </Button>
@@ -323,14 +339,18 @@ export function Dashboard({
                   </>
                 ) : (
                   <>
-                    <h3 className="text-lg font-medium mb-1">Start with a sample</h3>
+                    <h3 className="text-lg font-medium mb-1">{env.features.demoContent ? "Start with a sample" : "No brains yet"}</h3>
                     <p className="text-muted-foreground max-w-sm mx-auto mb-6">
-                      Try a ready-made decision brain to see how it works, then fork and edit it into your own.
+                      {env.features.demoContent
+                        ? "Try a ready-made decision brain to see how it works, then fork and edit it into your own."
+                        : "Build your first decision brain."}
                     </p>
                     <div className="flex items-center justify-center gap-3">
-                      <Button onClick={() => setIsSamplesOpen(true)} className="gap-2">
-                        <PlayCircle className="w-4 h-4" /> Try a sample
-                      </Button>
+                      {env.features.demoContent && (
+                        <Button onClick={() => setIsSamplesOpen(true)} className="gap-2">
+                          <PlayCircle className="w-4 h-4" /> Try a sample
+                        </Button>
+                      )}
                       <Button variant="outline" onClick={() => setIsWizardOpen(true)} className="gap-2">
                         <Plus className="w-4 h-4" /> Build your own
                       </Button>

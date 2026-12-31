@@ -2,8 +2,10 @@ import { useEffect, useState } from "react";
 import { useLocation, useSearch } from "wouter";
 import { useCommunities } from "@/hooks/use-communities";
 import { useCheckins } from "@/hooks/use-circle-data";
+import { useKnowledgeCatalogue } from "@/hooks/use-knowledge-catalogue";
 import { useAuth } from "@/components/auth/AuthContext";
 import { userIdOr } from "@/lib/user-data";
+import { safeStorage } from "@/lib/safe-storage";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -22,10 +24,14 @@ import {
   Network,
   Award,
   X,
+  BrainCircuit,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { CreateCircleDialog } from "@/components/community/CreateCircleDialog";
 import { MembershipButton } from "@/components/community/MembershipButton";
+import { LeaderboardPanel } from "@/components/community/LeaderboardPanel";
+import { DailyTopMatches } from "@/feed/DailyTopMatches";
+import { safeCssImageUrl } from "@/lib/safe-href";
 
 export function CommunityPage() {
   const routeSearch = useSearch();
@@ -48,17 +54,32 @@ export function CommunityPage() {
     routeSearch.startsWith("?") ? routeSearch.slice(1) : routeSearch,
   );
   const routeQuery = routeParams.get("q") ?? "";
+  const [legacyTopicFilter] = useState<string>(() => {
+    try {
+      return safeStorage.getSession("mindspool-legacy-topic-filter") ?? "";
+    } catch {
+      return "";
+    }
+  });
+  useEffect(() => {
+    if (legacyTopicFilter) {
+      safeStorage.removeSession("mindspool-legacy-topic-filter");
+    }
+  }, [legacyTopicFilter]);
   const [searchDraft, setSearchDraft] = useState<{ routeSearch: string; value: string } | null>(
     null,
   );
-  const search = searchDraft?.routeSearch === routeSearch ? searchDraft.value : routeQuery;
+  const baseSearch = searchDraft?.routeSearch === routeSearch ? searchDraft.value : routeQuery;
+  const search = searchDraft === null && !routeQuery ? legacyTopicFilter : baseSearch;
   const setSearch = (value: string) => setSearchDraft({ routeSearch, value });
+  const { knowledgeAreas, brainsForKeywords } = useKnowledgeCatalogue(communities);
   // Phase 4: dismissible nudge prompting stewards/members to set a mission
   // on Rooms created before the charter field existed. Local-only state.
   const [missionNudgeDismissed, setMissionNudgeDismissed] = useState(false);
 
   const [checkinMessage, setCheckinMessage] = useState("");
   const [moodScore, setMoodScore] = useState<number>(0);
+  const [isCheckingIn, setIsCheckingIn] = useState(false);
 
   // Older Circle links carried `?circle=<id>`; forward them to the Circle page so
   // every copied address resolves to the same surface.
@@ -68,11 +89,16 @@ export function CommunityPage() {
     if (deepLinkedCircle) setLocation(`/circles/${encodeURIComponent(deepLinkedCircle)}`);
   }, [deepLinkedCircle, setLocation]);
 
+  const normalizedSearch = search.trim().toLowerCase().replace(/^#+/, "");
   const filtered = communities.filter(
     (c) =>
-      c.name.toLowerCase().includes(search.toLowerCase()) ||
-      c.description.toLowerCase().includes(search.toLowerCase()),
+      !normalizedSearch ||
+      c.name.toLowerCase().includes(normalizedSearch) ||
+      c.description.toLowerCase().includes(normalizedSearch) ||
+      (c.category && c.category.toLowerCase().includes(normalizedSearch)) ||
+      (c.tags && c.tags.some((t) => t.toLowerCase().replace(/^#+/, "").includes(normalizedSearch))),
   );
+  const relatedBrains = normalizedSearch ? brainsForKeywords([normalizedSearch]) : [];
 
   const getIcon = (iconName?: string) => {
     switch (iconName) {
@@ -90,11 +116,13 @@ export function CommunityPage() {
   };
 
   const handleGlobalCheckIn = async () => {
+    if (isCheckingIn) return;
     if (!moodScore) {
       toast({ title: "Error", description: "Please select a mood", variant: "destructive" });
       return;
     }
 
+    setIsCheckingIn(true);
     try {
       await addCheckin({
         id: crypto.randomUUID(),
@@ -114,6 +142,8 @@ export function CommunityPage() {
         description: error instanceof Error ? error.message : "Please try again.",
         variant: "destructive",
       });
+    } finally {
+      setIsCheckingIn(false);
     }
   };
 
@@ -167,72 +197,22 @@ export function CommunityPage() {
       <Tabs defaultValue="civilization" className="w-full">
         <TabsList
           aria-label="Circle sections"
-          className="mb-6 grid w-full grid-cols-2 md:grid-cols-3 max-w-2xl mx-auto"
+          className="mb-6 grid w-full grid-cols-3 max-w-2xl mx-auto"
         >
-          <TabsTrigger value="civilization" className="gap-2">
+          <TabsTrigger value="civilization" className="gap-1 px-1 text-xs sm:gap-2 sm:px-3 sm:text-sm">
             <Users className="w-4 h-4" /> Civilization
           </TabsTrigger>
-          <TabsTrigger value="connections" className="gap-2 hidden md:flex">
-            <Network className="w-4 h-4" /> Purpose-Based
+          <TabsTrigger value="connections" className="gap-1 px-1 text-xs sm:gap-2 sm:px-3 sm:text-sm">
+            <Network className="w-4 h-4" />
+            <span className="hidden md:inline">Purpose-Based</span>
+            <span className="md:hidden">Purpose</span>
           </TabsTrigger>
-          <TabsTrigger value="connections" className="gap-2 md:hidden">
-            <Network className="w-4 h-4" /> Purpose
-          </TabsTrigger>
-          <TabsTrigger value="leaderboard" className="gap-2">
+          <TabsTrigger value="leaderboard" className="gap-1 px-1 text-xs sm:gap-2 sm:px-3 sm:text-sm">
             <Award className="w-4 h-4" /> Leaderboard
           </TabsTrigger>
         </TabsList>
 
         <TabsContent value="civilization" className="space-y-8 mt-0">
-          {/* Daily Check-In Section */}
-          <Card className="bg-gradient-to-r from-card to-card/50 border-primary/20 shadow-sm">
-            <CardContent className="pt-6">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-                <div className="flex-1 space-y-4">
-                  <div>
-                    <h2 className="text-xl font-bold flex items-center gap-2">
-                      <Activity className="w-5 h-5 text-primary" />
-                      How's your momentum today?
-                    </h2>
-                    <p className="text-sm text-muted-foreground">
-                      Record a personal check-in. Point rewards and streak updates are paused.
-                    </p>
-                  </div>
-
-                  <div className="flex gap-2">
-                    {moodEmojis.map((m) => (
-                      <button
-                        key={m.score}
-                        onClick={() => setMoodScore(m.score)}
-                        className={`text-3xl transition-transform hover:scale-110 p-2 rounded-full ${moodScore === m.score ? "bg-primary/20 scale-110" : "grayscale hover:grayscale-0"}`}
-                      >
-                        {m.emoji}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="flex gap-3">
-                    <Input
-                      placeholder="What are you focusing on today?"
-                      value={checkinMessage}
-                      onChange={(e) => setCheckinMessage(e.target.value)}
-                      className="max-w-md"
-                    />
-                    <Button onClick={handleGlobalCheckIn}>Contribute</Button>
-                  </div>
-                </div>
-
-                <div className="bg-background/50 rounded-[16px] p-4 min-w-[200px] border flex flex-col items-center justify-center text-center">
-                  <Flame className="w-8 h-8 text-orange-500 mb-2" />
-                  <div className="text-2xl font-bold">
-                    {todaysGlobalCheckins > 0 ? "Done!" : "Pending"}
-                  </div>
-                  <div className="text-sm text-muted-foreground">Today's Contribution</div>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
               <h1 className="text-3xl font-bold tracking-tight">Circles</h1>
@@ -254,6 +234,102 @@ export function CommunityPage() {
             </div>
           </div>
 
+          {/* Daily Check-In Section */}
+          <Card className="bg-gradient-to-r from-card to-card/50 border-primary/20 shadow-sm">
+            <CardContent className="pt-6">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+                <div className="flex-1 space-y-4">
+                  <div>
+                    <h2 className="text-xl font-bold flex items-center gap-2">
+                      <Activity className="w-5 h-5 text-primary" />
+                      How's your momentum today?
+                    </h2>
+                    <p className="text-sm text-muted-foreground">
+                      Record a personal check-in. Point rewards and streak updates are paused.
+                    </p>
+                  </div>
+
+                  <div className="flex gap-2">
+                    {moodEmojis.map((m) => (
+                      <button
+                        key={m.score}
+                        type="button"
+                        aria-label={`Mood ${m.score}`}
+                        aria-pressed={moodScore === m.score}
+                        onClick={() => setMoodScore(m.score)}
+                        className={`text-3xl transition-transform hover:scale-110 p-2 rounded-full ${moodScore === m.score ? "bg-primary/20 scale-110" : "grayscale hover:grayscale-0"}`}
+                      >
+                        {m.emoji}
+                      </button>
+                    ))}
+                  </div>
+
+                  <form
+                    className="flex flex-col gap-3 sm:flex-row"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void handleGlobalCheckIn();
+                    }}
+                  >
+                    <Input
+                      placeholder="What are you focusing on today?"
+                      value={checkinMessage}
+                      onChange={(e) => setCheckinMessage(e.target.value)}
+                      className="max-w-md"
+                    />
+                    <Button type="submit" disabled={isCheckingIn} aria-busy={isCheckingIn || undefined}>
+                      {isCheckingIn ? "Contributing…" : "Contribute"}
+                    </Button>
+                  </form>
+                </div>
+
+                <div className="bg-background/50 rounded-[16px] p-4 min-w-[200px] border flex flex-col items-center justify-center text-center">
+                  <Flame className="w-8 h-8 text-orange-500 mb-2" />
+                  <div className="text-2xl font-bold">
+                    {todaysGlobalCheckins > 0 ? "Done!" : "Pending"}
+                  </div>
+                  <div className="text-sm text-muted-foreground">Today's Contribution</div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+
+          {knowledgeAreas.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mr-1">
+                Focus areas:
+              </span>
+              {knowledgeAreas.slice(0, 10).map((area) => {
+                const active = normalizedSearch === area.key;
+                return (
+                  <button
+                    key={area.key}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setSearch(active ? "" : area.tag)}
+                    className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium transition-colors border ${
+                      active
+                        ? "border-primary bg-primary/15 text-primary font-semibold"
+                        : "border-border/50 bg-muted/40 text-muted-foreground hover:text-foreground hover:bg-muted"
+                    }`}
+                  >
+                    <span>#{area.tag}</span>
+                  </button>
+                );
+              })}
+              {normalizedSearch && (
+                <button
+                  type="button"
+                  onClick={() => setSearch("")}
+                  className="text-xs text-muted-foreground hover:text-foreground underline ml-1"
+                >
+                  Clear filter
+                </button>
+              )}
+            </div>
+          )}
+
           {!missionNudgeDismissed &&
             filtered.some((c) => c.joinStatus === "member" && !c.charter?.mission) && (
               <div className="flex items-center justify-between gap-4 rounded-[16px] border border-amber-500/30 bg-amber-500/10 px-4 py-3">
@@ -273,6 +349,7 @@ export function CommunityPage() {
               const latest = checkins
                 .filter((c) => c.circleId === community.id)
                 .sort((a, b) => b.createdAt - a.createdAt)[0];
+              const safeCoverUrl = safeCssImageUrl(community.coverImage ?? community.image);
 
               return (
                 <Card
@@ -285,8 +362,8 @@ export function CommunityPage() {
                   <div
                     className="relative h-20 w-full bg-gradient-to-r from-primary/25 via-primary/10 to-transparent bg-cover bg-center"
                     style={
-                      community.coverImage || community.image
-                        ? { backgroundImage: `url(${community.coverImage ?? community.image})` }
+                      safeCoverUrl
+                        ? { backgroundImage: `url("${safeCoverUrl}")` }
                         : undefined
                     }
                     aria-hidden="true"
@@ -304,7 +381,18 @@ export function CommunityPage() {
                     </div>
                   </div>
                   <CardHeader className="pt-7">
-                    <CardTitle className="text-lg">{community.name}</CardTitle>
+                    <CardTitle className="text-lg">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openCircle(community.id);
+                        }}
+                        className="text-left hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                      >
+                        {community.name}
+                      </button>
+                    </CardTitle>
                     <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                       <span>
                         {community.privacy === "restricted"
@@ -332,12 +420,17 @@ export function CommunityPage() {
                     {community.tags && community.tags.length > 0 && (
                       <div className="flex flex-wrap gap-1 mt-2">
                         {community.tags.slice(0, 4).map((tag) => (
-                          <span
+                          <button
                             key={tag}
-                            className="text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-muted/60 text-muted-foreground"
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSearch(tag);
+                            }}
+                            className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
                           >
-                            {tag}
-                          </span>
+                            #{tag}
+                          </button>
                         ))}
                       </div>
                     )}
@@ -345,6 +438,7 @@ export function CommunityPage() {
                   <div className="flex-grow"></div>
                   <CardContent className="pb-4">
                     {/* B/C/D: Membership-state-aware primary action */}
+                    <div onClick={(e) => e.stopPropagation()}>
                     <MembershipButton
                       community={community}
                       isJoining={isJoining}
@@ -403,6 +497,7 @@ export function CommunityPage() {
                           )
                       }
                     />
+                    </div>
                     <div className="flex items-center text-sm text-muted-foreground font-medium mt-3">
                       <Users className="w-4 h-4 mr-2" />
                       {community.memberCount.toLocaleString()} members
@@ -467,35 +562,58 @@ export function CommunityPage() {
               <p>No nodes found matching your search.</p>
             </div>
           )}
+
+          {relatedBrains.length > 0 && (
+            <div className="space-y-3 pt-2">
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-bold flex items-center gap-2">
+                  <BrainCircuit className="w-4 h-4 text-primary" />
+                  Related Brains in your Library
+                </h3>
+                <Button variant="link" size="sm" onClick={() => setLocation("/library")} className="h-auto p-0 text-xs">
+                  Open Brain Library
+                </Button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {relatedBrains.slice(0, 6).map((brain) => (
+                  <button
+                    key={brain.id}
+                    type="button"
+                    onClick={() => setLocation(`/library?brainId=${encodeURIComponent(brain.id)}`)}
+                    className="text-left rounded-2xl border border-border/50 bg-card/50 hover:border-primary/40 hover:bg-muted/20 p-4 transition-colors space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-primary px-2 py-0.5 rounded-full bg-primary/10">
+                        {brain.category}
+                      </span>
+                    </div>
+                    <p className="text-sm font-bold text-foreground truncate">{brain.title}</p>
+                    <p className="text-xs text-muted-foreground line-clamp-2">{brain.description}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </TabsContent>
 
-        <TabsContent value="connections" className="mt-0">
-          <div
-            className="max-w-2xl mx-auto rounded-2xl border border-dashed p-8 text-center space-y-3"
-            role="status"
-          >
+        <TabsContent value="connections" className="mt-0 space-y-4">
+          {/* Real matches only: renders nothing while matching is switched off. */}
+          <div className="max-w-2xl mx-auto">
+            <DailyTopMatches />
+          </div>
+          <div className="max-w-2xl mx-auto rounded-2xl border border-dashed p-8 text-center space-y-3">
             <Network className="w-10 h-10 mx-auto text-muted-foreground" />
-            <h2 className="text-xl font-semibold">People discovery is not connected</h2>
+            <h2 className="text-xl font-semibold">Connect with people by purpose</h2>
             <p className="text-sm text-muted-foreground">
-              Live profile search, verified compatibility signals, invitations and cross-account
-              messaging are unavailable. This screen will not invent sample people or match
-              percentages.
+              Search for a person to connect with and follow. This screen will not invent sample
+              people or match percentages.
             </p>
+            <Button onClick={() => setLocation("/search?tab=people")}>Connect with people</Button>
           </div>
         </TabsContent>
 
         <TabsContent value="leaderboard" className="mt-0">
-          <div
-            className="max-w-2xl mx-auto rounded-2xl border border-dashed p-8 text-center space-y-3"
-            role="status"
-          >
-            <Award className="w-10 h-10 mx-auto text-muted-foreground" />
-            <h2 className="text-xl font-semibold">Leaderboard unavailable</h2>
-            <p className="text-sm text-muted-foreground">
-              There is no server-authoritative contribution ledger or verified ranking service yet.
-              Points and rankings are paused, so no sample standings are displayed.
-            </p>
-          </div>
+          <LeaderboardPanel />
         </TabsContent>
       </Tabs>
     </div>

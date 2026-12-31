@@ -56,7 +56,7 @@ let server: Server, base = "";
 const roomId = "20000000-0000-4000-8000-000000000001";
 beforeAll(async () => {
   const app = express(); app.use(express.json()); app.use("/api", router);
-  await new Promise<void>((r) => { server = app.listen(0, "127.0.0.1", r); });
+  await new Promise<void>((r, j) => { server = app.listen(0, "127.0.0.1", (e) => (e ? j(e) : r())); });
   const a = server.address(); if (!a || typeof a === "string") throw new Error("No port");
   base = `http://127.0.0.1:${a.port}`;
 });

@@ -3,7 +3,6 @@
 // the exact guest flow inside the cross-origin iframe.
 const { chromium } = require('/home/z/.npm-global/lib/node_modules/playwright');
 
-const PREVIEW = 'https://preview-chat-65819b41-e637-414a-bd70-012df0f4941f.space-z.ai/';
 const HOST_URL = 'http://localhost:9999/host.html';
 
 (async () => {

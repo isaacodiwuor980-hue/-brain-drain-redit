@@ -1,13 +1,13 @@
 # Deployment Guide — Brain Drain
 
-> **Historical examples, not a release runbook.** Do not execute these commands as-is: the live schema and migration ledger differ from repository SQL, recovery and effective permissions are unverified, and the user selected Netlify rather than the hosting examples below. `0001_initial_schema.sql` must not be applied blindly. See `NETLIFY_DEPLOYMENT_REHEARSAL.md` and `LAUNCH_REMEDIATION_EXECUTION_PLAN.md`. No deployment, resource creation or live migration is authorized by this document.
+> **Historical examples, not a release runbook.** Do not execute these commands as-is: Cloudflare Workers + Static Assets is the selected deployment target (see `docs/CLOUDFLARE_RUNTIME.md` and `docs/OWNER_ACCEPTANCE_RUNBOOK_2026-12-22.md`) rather than the Node/VPS hosting examples below. `0001_initial_schema.sql` must not be applied blindly; see `docs/MIGRATION_PROVENANCE_AND_RECONCILIATION_2026-12-22.md`. No deployment, resource creation or live migration is authorized by this document.
 
 ## Pre-deploy Checklist
 
 - [ ] `.env` populated with production values (see `.env.example`)
 - [ ] `NODE_ENV=production` set
 - [ ] `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` set (or confirmed local-only)
-- [ ] Supabase Auth configured for Email and Google as required
+- [ ] Supabase Auth: Email enabled with confirmation; Google provider disabled (the app no longer offers it)
 - [ ] `CORS_ORIGIN` set to the production domain
 - [ ] Live schema/history reconciled; forward migration plan reviewed and individually approved (do not blindly apply `0001`)
 - [ ] Supabase Auth Site URL, exact redirect allow-list and email templates verified
@@ -46,9 +46,9 @@ docker compose up --build --scale app=3
 # 1. SSH into the server
 ssh user@your-server
 
-# 2. Clone + install
+# 2. Clone + install (full deps required for vite/esbuild build)
 git clone <repo-url> /app && cd /app
-npm ci --production
+npm ci
 npm run build
 
 # 3. Start with the auto-restart wrapper
@@ -67,10 +67,10 @@ curl http://localhost:3000/api/ready
 ```nginx
 server {
     listen 443 ssl http2;
-    server_name braindrain.app;
+    server_name mindspool.app;
 
-    ssl_certificate /etc/letsencrypt/live/braindrain.app/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/braindrain.app/privkey.pem;
+    ssl_certificate /etc/letsencrypt/live/mindspool.app/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/mindspool.app/privkey.pem;
 
     location / {
         proxy_pass http://127.0.0.1:3000;
@@ -86,7 +86,7 @@ server {
 
 server {
     listen 80;
-    server_name braindrain.app;
+    server_name mindspool.app;
     return 301 https://$server_name$request_uri;
 }
 ```
@@ -141,8 +141,8 @@ curl -sf https://your-domain.com/api/healthz | jq
 # 2. Readiness (requires Supabase Auth, Supabase data access and shared Redis)
 curl -sf https://your-domain.com/api/ready | jq
 
-# 3. All routes return 200
-for path in / /library /missions /settings /api/health /api/feed; do
+# 3. Core routes and liveness return 200
+for path in / /library /missions /settings /privacy-policy /terms-of-service /api/healthz /api/feed; do
   curl -s -o /dev/null -w "$path: %{http_code}\n" https://your-domain.com$path
 done
 

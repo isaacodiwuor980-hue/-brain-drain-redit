@@ -43,7 +43,7 @@ describe("TSRG foundation migration", () => {
       ["post-text-id"],
     );
     await db.exec(migration);
-    const preserved = await db.query(
+    const preserved = await db.query<{ brigade_damping: string }>(
       "SELECT brigade_damping FROM public.post_flag_state WHERE post_id = $1",
       ["post-text-id"],
     );

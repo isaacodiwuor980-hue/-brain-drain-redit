@@ -10,7 +10,6 @@
  *   - New Post       → /?compose=1          (HomeFeed auto-opens the composer)
  *   - New Brain      → /library?create=brain (Dashboard auto-opens the wizard)
  *   - Personality Test → /personality-test
- *   - Find Friends   → /settings (people and contact discovery live in Settings)
  *
  * Rendered in the desktop sidebar (above the primary nav, like FB) and as
  * a compact slot in the mobile bottom bar.
@@ -25,7 +24,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Plus, PencilLine, Brain, Sparkles, UserPlus, MessagesSquare } from "lucide-react";
+import { Plus, PencilLine, Brain, Sparkles, MessagesSquare, Bookmark } from "lucide-react";
 import { triggerHaptic } from "@/lib/device";
 
 interface CreateMenuProps {
@@ -86,7 +85,7 @@ export function CreateMenu({ variant = "sidebar", placement = "top", onNavigate 
       </DropdownMenuTrigger>
       <DropdownMenuContent align={placement === "bottom" ? "end" : "start"} side={placement} className="w-56">
         <DropdownMenuLabel className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          Create
+          Start creating
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => go("/?compose=1", "bd:open-composer")} className="gap-3 cursor-pointer">
@@ -117,12 +116,11 @@ export function CreateMenu({ variant = "sidebar", placement = "top", onNavigate 
             <span className="text-xs text-muted-foreground">Discover your builder profile</span>
           </div>
         </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => go("/settings")} className="gap-3 cursor-pointer">
-          <UserPlus className="w-4 h-4 text-primary" aria-hidden />
+        <DropdownMenuItem onClick={() => go("/saved")} className="gap-3 cursor-pointer">
+          <Bookmark className="w-4 h-4 text-primary" aria-hidden />
           <div className="flex flex-col">
-            <span className="text-sm font-medium">Find Friends</span>
-            <span className="text-xs text-muted-foreground">Open people discovery in Settings</span>
+            <span className="text-sm font-medium">Collections</span>
+            <span className="text-xs text-muted-foreground">Organise saved posts into boards</span>
           </div>
         </DropdownMenuItem>
       </DropdownMenuContent>

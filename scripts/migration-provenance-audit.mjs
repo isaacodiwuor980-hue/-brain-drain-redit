@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MIGRATIONS_DIR = path.join(ROOT, "supabase", "migrations");
+const PROPOSALS_DIR = path.join(ROOT, "supabase", "proposals");
 const PRIMARY_HISTORY_DIR = path.join(ROOT, "supabase", "primary-history");
 
 function validateLedger(input, label) {
@@ -95,6 +96,16 @@ function duplicateValues(rows, key) {
 const HISTORICAL_LEDGER_ALIASES = new Map([
   ["0046_expert_application_uniqueness", "0047_expert_application_uniqueness.sql"],
   ["0048_auth_profile_username_collision_fallback", "0051_auth_profile_username_collision_fallback.sql"],
+  ["binary_comment_votes_v1", "20261213133000_weighted_post_and_binary_comment_votes_v1.sql"],
+]);
+
+const PROPOSAL_LEDGER_EQUIVALENTS = new Map([
+  ["brain_collaboration_fk_indexes_v1", "0032_brain_collaboration_fk_indexes_v1.sql"],
+  ["primary_schema_reconciliation_d1_d11_v1", "0035_primary_schema_reconciliation_d1_d11_v1.sql"],
+  ["central_content_authorization_v1", "central_content_authorization_v1.sql"],
+  ["post_20261222_fk_indexes_v1", "0049_post_20261222_fk_indexes_v1.sql"],
+  ["community_members_insert_policy_hardening_v1", "0050_community_members_insert_policy_hardening_v1.sql"],
+  ["primary_post_reconciliation_fk_indexes_v1", "0051_primary_post_reconciliation_fk_indexes_v1.sql"],
 ]);
 
 const RETIRED_LEDGER_ENTRIES = new Map([
@@ -110,7 +121,12 @@ const RETIRED_LEDGER_ENTRIES = new Map([
   ],
 ]);
 
-function compareLedger(repository, ledger, primaryHistoryArchive = []) {
+async function readProposalFiles() {
+  const names = (await readdir(PROPOSALS_DIR)).filter((name) => name.endsWith(".sql")).sort();
+  return new Set(names);
+}
+
+function compareLedger(repository, ledger, primaryHistoryArchive = [], proposalFiles = new Set()) {
   const localByVersion = new Map(
     repository.filter((row) => row.version).map((row) => [row.version, row]),
   );
@@ -195,6 +211,16 @@ function compareLedger(repository, ledger, primaryHistoryArchive = []) {
         name: entry.name,
         resolution: "renumbered_active_equivalent",
         targetFilename: aliasMatch.filename,
+      };
+    }
+
+    const proposalFilename = PROPOSAL_LEDGER_EQUIVALENTS.get(entry.name);
+    if (proposalFilename && proposalFiles.has(proposalFilename)) {
+      return {
+        version: entry.version,
+        name: entry.name,
+        resolution: "reconciled_proposal_applied",
+        targetFilename: `supabase/proposals/${proposalFilename}`,
       };
     }
 
@@ -283,9 +309,10 @@ function compareLedger(repository, ledger, primaryHistoryArchive = []) {
 
 
 export async function buildMigrationProvenanceReport(primary, staging) {
-  const [repository, primaryHistoryArchive] = await Promise.all([
+  const [repository, primaryHistoryArchive, proposalFiles] = await Promise.all([
     readRepositoryMigrations(),
     readPrimaryHistoryArchive(),
+    readProposalFiles(),
   ]);
   const parsedPrimary = validateLedger(primary, "primary");
   const parsedStaging = validateLedger(staging, "staging");
@@ -315,8 +342,8 @@ export async function buildMigrationProvenanceReport(primary, staging) {
       files: primaryHistoryArchive,
     },
     projects: [
-      compareLedger(repository, parsedPrimary, primaryHistoryArchive),
-      compareLedger(repository, parsedStaging, primaryHistoryArchive),
+      compareLedger(repository, parsedPrimary, primaryHistoryArchive, proposalFiles),
+      compareLedger(repository, parsedStaging, primaryHistoryArchive, proposalFiles),
     ],
   };
 }

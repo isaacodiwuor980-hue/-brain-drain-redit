@@ -127,7 +127,7 @@ export async function prepareCloudflareAssets({
     "font-src 'self' https://fonts.gstatic.com",
     "img-src 'self' data: https:",
     "media-src 'self' blob: data: https:",
-    `connect-src 'self' ${supabaseOrigin}`,
+    `connect-src 'self' ${supabaseOrigin}${supabaseOrigin ? " https://api.pwnedpasswords.com" : ""}`,
     "frame-src 'self'",
     "object-src 'none'",
     "base-uri 'self'",
@@ -145,6 +145,7 @@ export async function prepareCloudflareAssets({
     "  Cache-Control: no-cache, no-store, must-revalidate",
     "",
     "/assets/*",
+    "  ! Cache-Control",
     "  Cache-Control: public, max-age=31536000, immutable",
     "",
   ].join("\n");

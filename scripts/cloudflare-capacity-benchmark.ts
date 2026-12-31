@@ -151,8 +151,8 @@ async function benchmarkExpressCpu() {
 
   const { default: app } = await import("../api-server/src/app");
   let server: Server;
-  await new Promise<void>((resolve) => {
-    server = app.listen(0, "127.0.0.1", resolve);
+  await new Promise<void>((resolve, reject) => {
+    server = app.listen(0, "127.0.0.1", (error) => (error ? reject(error) : resolve()));
   });
 
   const addr = server!.address();
@@ -169,7 +169,7 @@ async function benchmarkExpressCpu() {
     for (const spec of ROUTE_SPECS) {
       // Warmup JIT and middleware paths before CPU sampling.
       await runConcurrentBatch(30, 5, async (i) => {
-        await fetch(`${base}${spec.path}`, {
+        const res = await fetch(`${base}${spec.path}`, {
           method: spec.method,
           headers: {
             "x-forwarded-for": `198.51.100.${(i % 200) + 1}`,
@@ -177,6 +177,7 @@ async function benchmarkExpressCpu() {
           },
           body: spec.body,
         });
+        await res.arrayBuffer();
       });
 
       namespaceCalls.length = 0;
@@ -268,7 +269,10 @@ async function waitForHealth(baseUrl: string, timeoutMs = 45_000): Promise<void>
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
-      const res = await fetch(`${baseUrl}/api/healthz`);
+      const res = await fetch(`${baseUrl}/api/healthz`, {
+        signal: AbortSignal.timeout(3_000),
+      });
+      await res.body?.cancel?.().catch(() => undefined);
       if (res.status === 200) return;
     } catch {
       // Wrangler still starting up.
@@ -402,6 +406,7 @@ async function benchmarkWranglerWorker() {
   } catch (error) {
     throw new Error(
       `${error instanceof Error ? error.message : String(error)}\n--- Wrangler output ---\n${wranglerLogs.slice(-2000)}`,
+      { cause: error },
     );
   } finally {
     if (child.pid) {

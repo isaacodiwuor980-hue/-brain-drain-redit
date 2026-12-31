@@ -12,6 +12,10 @@ import { supabase, SupabaseError } from "../lib/supabase";
 import { parseSupabaseErrorBody } from "../lib/http-errors";
 import { optionalAuth, requireAuth } from "../middleware/auth";
 import { requireMappedIdentity, lookupMappedIdentity } from "../middleware/identity-map";
+import { COMMENT_SOURCE_VOTE_RELEASE_APPROVED } from "../lib/label-release";
+import { getAllRows } from "../lib/supabase-pages";
+import { debateOrder } from "../lib/debate-order";
+import { commentSourceLabel } from "../../../lib/comment-source-label";
 import { BINARY_COMMENT_VOTE_RELEASE_APPROVED } from "../lib/binary-comment-vote-release";
 import { requireServerFeature } from "../middleware/server-feature-flag";
 import { recordStylometry } from "../lib/stylometry";
@@ -135,6 +139,24 @@ function mapComment(
   };
 }
 
+async function sourceSummaries(commentIds: string[], viewerId: string | null) {
+  const summaries = new Map(commentIds.map((id) => [id, { house: 0, mouth: 0, mine: null as string | null }]));
+  if (commentIds.length) {
+    const votes = await getAllRows<{ comment_id: string; user_id: string; source: "house" | "mouth" }>("comment_source_votes", {
+      select: "comment_id,user_id,source",
+      filters: { comment_id: `in.(${commentIds.map((id) => `"${id}"`).join(",")})` },
+      order: [{ column: "comment_id" }, { column: "user_id" }],
+    });
+    for (const vote of votes) {
+      const summary = summaries.get(vote.comment_id);
+      if (!summary) continue;
+      summary[vote.source]++;
+      if (vote.user_id === viewerId) summary.mine = vote.source;
+    }
+  }
+  return new Map([...summaries].map(([id, s]) => [id, { sourceLabel: commentSourceLabel(s.house, s.mouth), sourceMine: s.mine }]));
+}
+
 function mapFailure(res: Response, error: unknown, action: string) {
   if (error instanceof ContentAuthorizationError) {
     res.status(error.status).json({ error: action, code: error.code });
@@ -233,6 +255,28 @@ function mapBinaryCommentVoteFailure(res: Response, error: unknown) {
   });
 }
 
+/**
+ * After a viewer votes, comments by people who voted the other way are mixed
+ * toward the top. The database returns those authors only when the viewer has
+ * voted and enough people are on the other side; nobody's vote is sent out.
+ * Any failure (including the function not being installed) keeps newest first.
+ */
+async function debateRanks(postId: string, viewerId: string, rows: CommentRow[]) {
+  try {
+    const opposing = await supabase.rpc<unknown>("debate_opposing_commenters_v1", {
+      p_post_id: postId,
+      p_viewer_id: viewerId,
+    });
+    if (!Array.isArray(opposing) || !opposing.length) return null;
+    return debateOrder(
+      rows.filter((row) => row.parent_id === null),
+      new Set(opposing.filter((id): id is string => typeof id === "string")),
+    );
+  } catch {
+    return null;
+  }
+}
+
 // Public comment reads never disclose vote totals, individual voters, or
 // private comment state. Only the authenticated caller's own vote is queried.
 router.get(
@@ -311,7 +355,26 @@ router.get(
           })).toString("base64url")
         : null;
 
-      const visibleRows = await filterBlockedAuthorRows(viewerId, rows);
+      // The screen hides a reply whose parent it does not have, so a new reply
+      // to a comment outside this page brings that parent chain with it.
+      const pageRows = [...rows];
+      const have = new Set(pageRows.map((row) => row.id));
+      for (let level = 0; level < 10; level += 1) {
+        const missing = [...new Set(pageRows
+          .map((row) => row.parent_id)
+          .filter((id): id is string => typeof id === "string" && SafeId.safeParse(id).success && !have.has(id)))]
+          .slice(0, COMMENTS_PAGE_SIZE);
+        if (!missing.length) break;
+        const parents = await supabase.get<CommentRow>("comments", {
+          select: "id,post_id,parent_id,user_id,content,created_at,edited_at,deleted_at,is_pinned",
+          filters: { post_id: `eq.${postId.data}`, id: `in.(${missing.map((id) => `"${id}"`).join(",")})` },
+          limit: missing.length,
+        });
+        missing.forEach((id) => have.add(id));
+        pageRows.push(...parents.filter((parent) => !pageRows.some((row) => row.id === parent.id)));
+      }
+
+      const visibleRows = await filterBlockedAuthorRows(viewerId, pageRows);
       const userIds = [...new Set(visibleRows.map((row) => row.user_id))];
       const profiles = userIds.length
         ? await supabase.get<ProfileRow>("profiles", {
@@ -322,15 +385,25 @@ router.get(
         : [];
       const profileById = new Map(profiles.map((profile) => [profile.id, profile]));
 
+      // Only sent while House/Mouth is released, so the client shows the
+      // choice only when the server will accept it.
+      const sourceByComment = COMMENT_SOURCE_VOTE_RELEASE_APPROVED
+        ? await sourceSummaries(visibleRows.map((row) => row.id), viewerId)
+        : null;
+
+      // Only the first page is reordered; older pages keep their place.
+      const debateRank = viewerId && !cursor
+        ? await debateRanks(postId.data, viewerId, visibleRows)
+        : null;
+
       // Shared voting state is read only through vote-state-v2. Do not mix
       // legacy reaction rows into the shared comment representation.
       res.json({
-        comments: visibleRows.map((row) => mapComment(
-          row,
-          profileById.get(row.user_id),
-          viewerId,
-          post.authorId,
-        )),
+        comments: visibleRows.map((row) => ({
+          ...mapComment(row, profileById.get(row.user_id), viewerId, post.authorId),
+          ...(row.deleted_at === null ? sourceByComment?.get(row.id) : undefined),
+          ...(debateRank?.has(row.id) ? { debateRank: debateRank.get(row.id) } : undefined),
+        })),
         source: "supabase",
         hasMore,
         nextCursor,
@@ -366,6 +439,15 @@ router.post(
       if (!authorizedPost) {
         res.status(404).json({ error: "Post not found" });
         return;
+      }
+
+      // No replying to someone who blocked you, or whom you blocked.
+      if (parsed.data.parentId) {
+        const parent = await authorizeCommentAccess(parsed.data.parentId, req.mappedUserId!);
+        if (!parent || parent.postId !== postId.data || parent.isDeleted) {
+          res.status(404).json({ error: "The comment you are replying to is unavailable" });
+          return;
+        }
       }
 
       const result = await supabase.rpc<Record<string, unknown>>("create_post_comment_idempotent", {
@@ -609,6 +691,47 @@ router.post(
       res.json(result);
     } catch (error) {
       mapFailure(res, error, "Reply could not be pinned");
+    }
+  },
+);
+
+/** House / Mouth: readers say what kind of source a comment is. */
+router.put(
+  "/comments/:commentId/source",
+  (_req, res, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    if (!COMMENT_SOURCE_VOTE_RELEASE_APPROVED) {
+      res.status(404).json({ error: "Comment labelling is disabled", code: "FEATURE_DISABLED" });
+      return;
+    }
+    next();
+  },
+  requireSharedComments,
+  requireAuth,
+  requireMappedIdentity,
+  async (req, res) => {
+    const commentId = SafeId.safeParse(req.params.commentId);
+    const body = z.object({ source: z.enum(["house", "mouth"]).nullable() }).strict().safeParse(req.body);
+    if (!commentId.success || !body.success) {
+      res.status(400).json({ error: "Invalid comment source choice" });
+      return;
+    }
+    try {
+      const result = await supabase.rpc<{ houseVotes: number; mouthVotes: number; mine: string | null } | null>(
+        "set_comment_source_vote_v1",
+        { p_user_id: req.mappedUserId, p_comment_id: commentId.data, p_source: body.data.source },
+      );
+      if (!result) {
+        res.status(404).json({ error: "Comment not found" });
+        return;
+      }
+      res.json({ ...result, label: commentSourceLabel(result.houseVotes, result.mouthVotes) });
+    } catch (error) {
+      if (error instanceof SupabaseError && parseSupabaseErrorBody(error).code === "22023") {
+        res.status(400).json({ error: "You cannot label your own comment", code: "OWN_COMMENT" });
+        return;
+      }
+      mapFailure(res, error, "Comment could not be labelled");
     }
   },
 );

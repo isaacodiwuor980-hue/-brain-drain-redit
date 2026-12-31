@@ -77,6 +77,7 @@ export default function PersonalityTestPage() {
   const [phase, setPhase] = useState<Phase>("intro");
   const [currentIndex, setCurrentIndex] = useState(0);
   const [responses, setResponses] = useState<Partial<Bfi10Responses>>({});
+  const responsesRef = useRef<Partial<Bfi10Responses>>({});
   const [result, setResult] = useState<PersonalityResult | null>(null);
   const [existingResult, setExistingResult] = useState<PersonalityResult | null>(null);
   const [loadingExisting, setLoadingExisting] = useState(true);
@@ -110,8 +111,11 @@ export default function PersonalityTestPage() {
   }, []);
 
   const handleAnswer = (value: number) => {
+    if (phase !== "test") return;
     const item = ITEMS[currentIndex];
-    setResponses((prev) => ({ ...prev, [item.id]: value }));
+    const nextResponses = { ...responsesRef.current, [item.id]: value };
+    responsesRef.current = nextResponses;
+    setResponses(nextResponses);
     triggerHaptic?.("light");
 
     // Auto-advance after a short delay so the user sees their selection.
@@ -120,7 +124,7 @@ export default function PersonalityTestPage() {
       if (currentIndex < ITEMS.length - 1) {
         setCurrentIndex(currentIndex + 1);
       } else {
-        handleSubmit({ ...responses, [item.id]: value });
+        void handleSubmit(nextResponses);
       }
     }, 250);
   };
@@ -172,6 +176,11 @@ export default function PersonalityTestPage() {
   };
 
   const handleRetake = () => {
+    if (advanceTimerRef.current !== null) {
+      window.clearTimeout(advanceTimerRef.current);
+      advanceTimerRef.current = null;
+    }
+    responsesRef.current = {};
     setResponses({});
     setCurrentIndex(0);
     setResult(null);

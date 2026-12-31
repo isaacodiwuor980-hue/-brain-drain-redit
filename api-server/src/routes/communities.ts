@@ -178,6 +178,8 @@ function invitationStatus(row: Pick<CommunityInvitationRow, "expires_at" | "max_
 }
 
 const RequestIdSchema = z.string().uuid();
+const CATALOGUE_SIZE = 100;
+const MEMBER_PAGE_SIZE = 200;
 function readIdempotencyKey(req: Request, res: Response): string | null {
   const parsed = RequestIdSchema.safeParse(req.header("Idempotency-Key"));
   if (!parsed.success) {
@@ -326,7 +328,10 @@ router.get("/communities", requireSharedCircles, optionalAuth, async (req, res) 
       ],
       limit: 101,
     });
-    let rows = publicRows;
+    // The catalogue shows the largest Circles plus every Circle the viewer
+    // belongs to. It used to fail outright once there were more than 100.
+    const hasMore = publicRows.length > CATALOGUE_SIZE;
+    let rows = publicRows.slice(0, CATALOGUE_SIZE);
     let memberships: MembershipRow[] = [];
     if (req.auth?.uid) {
       try {
@@ -335,36 +340,27 @@ router.get("/communities", requireSharedCircles, optionalAuth, async (req, res) 
           memberships = await supabase.get<MembershipRow>("community_members", {
             select: "community_id,user_id,role,membership_status,joined_at",
             filters: { user_id: `eq.${mapped}`, membership_status: "in.(active,pending)" },
-            limit: 501,
+            order: { column: "joined_at", ascending: false },
+            limit: 500,
           });
-          if (memberships.length > 500) {
-            res.status(503).json({ error: "Circle membership catalogue needs pagination", code: "CIRCLES_MEMBERSHIP_PAGE_LIMIT" });
-            return;
-          }
-          const privateIds = memberships
-            .filter((membership) => membership.membership_status === "active")
-            .map((membership) => membership.community_id);
-          if (privateIds.length > 0) {
-            const privateRows = await supabase.get<CircleRow>("communities", {
-              select: "id,name,description,image,icon,member_count,weekly_goal,created_at,created_by,privacy,category,tags,language,location,allow_mature,cover_image,charter_mission,charter_scope,is_active",
-              filters: { id: inFilter(privateIds), is_active: "eq.true", privacy: "eq.private" },
-              order: [
-                { column: "member_count", ascending: false },
-                { column: "created_at", ascending: false },
-              ],
-              limit: 101,
-            });
-            rows = [...publicRows, ...privateRows];
+          const shown = new Set(rows.map((row) => row.id));
+          const missing = memberships.filter((membership) => !shown.has(membership.community_id));
+          for (const [status, privacy] of [["active", "in.(public,restricted,private)"], ["pending", "in.(public,restricted)"]] as const) {
+            const ids = missing.filter((m) => m.membership_status === status).map((m) => m.community_id);
+            for (let start = 0; start < ids.length; start += 100) {
+              rows = rows.concat(await supabase.get<CircleRow>("communities", {
+                select: "id,name,description,image,icon,member_count,weekly_goal,created_at,created_by,privacy,category,tags,language,location,allow_mature,cover_image,charter_mission,charter_scope,is_active",
+                filters: { id: inFilter(ids.slice(start, start + 100)), is_active: "eq.true", privacy },
+                limit: 100,
+              }));
+            }
           }
         }
       } catch {
         // The public catalogue remains useful without personalization.
         memberships = [];
+        rows = publicRows.slice(0, CATALOGUE_SIZE);
       }
-    }
-    if (rows.length > 100) {
-      res.status(503).json({ error: "Circle catalogue needs pagination", code: "CIRCLES_PAGE_LIMIT" });
-      return;
     }
     if (rows.some((row) => !IdSchema.safeParse(row.id).success)) {
       handleUnavailable(res);
@@ -376,6 +372,7 @@ router.get("/communities", requireSharedCircles, optionalAuth, async (req, res) 
     const memberByCircle = new Map(memberships.map((membership) => [membership.community_id, membership]));
     res.json({
       communities: rows.map((row) => mapCircle(row, memberByCircle.get(row.id))),
+      hasMore,
       source: "supabase",
     });
   } catch {
@@ -423,6 +420,11 @@ router.get("/communities/:id/members", requireSharedCircles, requireAuth, requir
     res.status(400).json({ error: "Invalid Circle ID" });
     return;
   }
+  const offset = z.coerce.number().int().min(0).max(100_000).default(0).safeParse(req.query.offset);
+  if (!offset.success) {
+    res.status(400).json({ error: "Invalid member page" });
+    return;
+  }
   try {
     const actor = await supabase.getOne<MembershipRow>("community_members", {
       select: "community_id,user_id,role,membership_status,joined_at",
@@ -452,13 +454,17 @@ router.get("/communities/:id/members", requireSharedCircles, requireAuth, requir
     const members = await supabase.get<MembershipRow>("community_members", {
       select: "community_id,user_id,role,membership_status,joined_at",
       filters: memberFilters,
-      order: { column: "joined_at", ascending: true },
-      limit: 201,
+      // "pending" sorts above "active", so requests to review come first.
+      order: [
+        { column: "membership_status", ascending: false },
+        { column: "joined_at", ascending: true },
+        { column: "user_id", ascending: true },
+      ],
+      limit: MEMBER_PAGE_SIZE + 1,
+      offset: offset.data,
     });
-    if (members.length > 200) {
-      res.status(503).json({ error: "Circle member list exceeds current page size", code: "CIRCLE_MEMBER_PAGE_LIMIT" });
-      return;
-    }
+    const nextOffset = members.length > MEMBER_PAGE_SIZE ? offset.data + MEMBER_PAGE_SIZE : null;
+    members.length = Math.min(members.length, MEMBER_PAGE_SIZE);
     const userIds = [...new Set(members.map((member) => member.user_id))];
     const profiles = userIds.length ? await supabase.get<{
       id: string; username: string; display_name: string; avatar_url: string | null;
@@ -481,7 +487,7 @@ router.get("/communities/:id/members", requireSharedCircles, requireAuth, requir
       }];
     });
     res.setHeader("Cache-Control", "no-store");
-    res.json({ members: visibleMembers, source: "supabase" });
+    res.json({ members: visibleMembers, nextOffset, source: "supabase" });
   } catch {
     handleUnavailable(res);
   }

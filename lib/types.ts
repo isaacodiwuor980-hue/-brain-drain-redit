@@ -212,12 +212,23 @@ export interface Notification {
   createdAt: number;
 }
 
+export interface TaggedPersonRef {
+  id?: string;
+  username: string;
+  displayName: string;
+}
+
 export interface Comment {
+  /** Present only while House / Mouth labelling is released. */
+  sourceLabel?: "house" | "mouth" | "unclassified";
+  sourceMine?: "house" | "mouth" | null;
   id: string;
   postId: string;
   parentId: string | null;
   authorName: string;
   authorId?: string;
+  /** Optional tagged/mentioned people attached to this comment. */
+  mentions?: TaggedPersonRef[];
   /** Device-local ownership boundary; legacy records without it are withheld. */
   localOwnerId?: string;
   /** Shared comment delivery state; uncertain writes are never auto-replayed. */
@@ -231,6 +242,8 @@ export interface Comment {
   createdAt: number;
   isConfidential?: boolean;
   isPinned?: boolean;
+  /** Server-chosen reading order after the viewer votes. Carries no vote itself. */
+  debateRank?: number;
   depth?: number;
   editedAt?: number;
   isDeleted?: boolean;
@@ -354,6 +367,8 @@ export interface Post {
   topicId: string;
   title?: string; // Add title for Reddit-style posts
   tags?: string[]; // Add tags for flair
+  /** Facebook-style tagged people attached via 'Tag people' or @mention. */
+  mentions?: TaggedPersonRef[];
   content: string;
   postType?: PostType;
   /** Explicit audience; legacy/local posts default to private on cloud replay. */
@@ -582,6 +597,15 @@ export interface Milestone {
   notes?: string;
   /** Task 4 (Part 2): ID of the habit attached to this milestone. */
   habitId?: string;
+  /** Brains, posts and links attached to this step. */
+  resources?: MilestoneResource[];
+}
+
+export interface MilestoneResource {
+  kind: "brain" | "post" | "link";
+  /** Brain or post id, or the URL of a link. */
+  ref: string;
+  label: string;
 }
 
 export interface Course {

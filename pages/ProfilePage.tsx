@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import { Link, useLocation } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import {
   ArrowLeft,
   Settings,
@@ -126,7 +126,8 @@ export function ProfilePage() {
   const canUploadProfileImages = Boolean(profile && user && !isGuestUser(user));
   const isUploadingProfileImage = uploadingKind !== null;
 
-  const searchParams = new URLSearchParams(window.location.search);
+  const search = useSearch();
+  const searchParams = new URLSearchParams(search);
   const targetUserId = searchParams.get("userId");
   const isCurrentUser =
     !targetUserId || targetUserId === "me" || Boolean(profile && targetUserId === profile.id);
@@ -145,14 +146,6 @@ export function ProfilePage() {
       // writes stay gated by the Following release flags, and the destination
       // explains its own state instead of promising an unavailable follow.
       setLocation("/search?tab=people");
-      return;
-    }
-    if (actionName === "Invite Others") {
-      toast({
-        title: "Public profile sharing unavailable",
-        description:
-          "Profile lookup is not enabled for other accounts yet, so this profile cannot be shared as a public page.",
-      });
       return;
     }
     if (actionName === "View Activity Details") {
@@ -204,6 +197,8 @@ export function ProfilePage() {
       {/* Sticky Profile Back Navigation */}
       <div className="sticky top-0 z-20 bg-background/80 backdrop-blur-xl border-b border-border/40 h-14 px-4 flex items-center gap-6">
         <button
+          type="button"
+          aria-label="Go back"
           onClick={() => window.history.back()}
           className="p-2 rounded-full hover:bg-muted/70 text-foreground transition-all shrink-0 cursor-pointer"
         >
@@ -490,15 +485,16 @@ export function ProfilePage() {
                   </DialogContent>
                 </Dialog>
                 )}
-                <Link href="/settings">
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    className="rounded-full shrink-0 w-8 h-8 cursor-pointer"
-                  >
+                <Button
+                  asChild
+                  variant="outline"
+                  size="icon"
+                  className="rounded-full shrink-0 w-8 h-8 cursor-pointer"
+                >
+                  <Link href="/settings" aria-label="Settings">
                     <Settings className="w-4 h-4" />
-                  </Button>
-                </Link>
+                  </Link>
+                </Button>
               </>
             ) : (
               <>
@@ -518,15 +514,6 @@ export function ProfilePage() {
                 </Button>
               </>
             )}
-
-            <Button
-              variant="outline"
-              size="icon"
-              className="rounded-full shrink-0 w-8 h-8 cursor-pointer"
-              onClick={() => handleAction("Invite Others")}
-            >
-              <UserPlus className="w-4 h-4" />
-            </Button>
           </div>
         </div>{" "}
       </div>
@@ -948,21 +935,17 @@ export function ProfilePage() {
         <TabsContent value="missions" className="p-6 m-0 space-y-4">
           <div className="flex justify-between items-center mb-4">
             <h3 className="font-semibold text-lg">Active Pathways</h3>
-            <Link href="/missions">
-              <Button variant="link" className="text-primary p-0">
-                View All
-              </Button>
-            </Link>
+            <Button asChild variant="link" className="text-primary p-0">
+              <Link href="/missions">View All</Link>
+            </Button>
           </div>
           {activeMissions.length === 0 ? (
             <div className="text-center p-8 border border-dashed rounded-[16px] text-muted-foreground">
               <Target className="w-8 h-8 mx-auto mb-2 opacity-50" />
               <p>No active pathways.</p>
-              <Link href="/missions">
-                <Button variant="outline" className="mt-4">
-                  Start a Pathway
-                </Button>
-              </Link>
+              <Button asChild variant="outline" className="mt-4">
+                <Link href="/missions">Start a Pathway</Link>
+              </Button>
             </div>
           ) : (
             <div className="space-y-3">
@@ -1020,9 +1003,9 @@ export function ProfilePage() {
             <p className="mb-4">
               Brains you've created, forked, or contributed to will appear here.
             </p>
-            <Link href="/library">
-              <Button variant="outline">Go to Library</Button>
-            </Link>
+            <Button asChild variant="outline">
+              <Link href="/library">Go to Library</Link>
+            </Button>
           </div>
         </TabsContent>
 
@@ -1090,9 +1073,9 @@ export function ProfilePage() {
               Favourites are not a separate list. This product has one save model: posts you save are stored on this device and listed
               under Saved. Nothing here is starred, counted or ranked on the server.
             </p>
-            <Link href="/saved">
-              <Button variant="outline">Open Saved</Button>
-            </Link>
+            <Button asChild variant="outline">
+              <Link href="/saved">Open Saved</Link>
+            </Button>
           </div>
         </TabsContent>
       </Tabs>

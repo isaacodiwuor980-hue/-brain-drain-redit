@@ -2,7 +2,7 @@ import { useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { idb } from "@/lib/db";
 import { trackEvent } from "@/lib/analytics";
-import { Comment, Post } from "@/lib/types";
+import { Comment, Post, TaggedPersonRef } from "@/lib/types";
 import { buildCommentTree } from "@/lib/comment-tree";
 export type { CommentWithChildren } from "@/lib/comment-tree";
 import { mergeCommentSources } from "@/lib/comment-source";
@@ -48,6 +48,8 @@ interface CommentPageMeta {
   hasMore: boolean;
   nextCursor: string | null;
   isLoadingMore: boolean;
+  /** Older pages the reader has opened, so a refresh does not drop them. */
+  pages?: number;
 }
 
 const EMPTY_COMMENT_PAGE_META: CommentPageMeta = {
@@ -83,6 +85,7 @@ export function useComments(postId?: string) {
   } = useQuery<Comment[]>({
     queryKey,
     queryFn: async ({ signal }) => {
+      const openedPages = queryClient.getQueryData<CommentPageMeta>(paginationKey)?.pages ?? 1;
       queryClient.setQueryData<CommentPageMeta>(paginationKey, EMPTY_COMMENT_PAGE_META);
       if (!postId) return [];
 
@@ -118,13 +121,22 @@ export function useComments(postId?: string) {
       }
       const authToken = session?.token ?? null;
       try {
-        const shared = await listPostComments(postId, authToken, signal);
+        let shared = await listPostComments(postId, authToken, signal);
+        const all = [...shared.comments];
+        let pages = 1;
+        while (pages < openedPages && shared.hasMore && shared.nextCursor) {
+          shared = await listPostComments(postId, authToken, signal, shared.nextCursor);
+          const ids = new Set(all.map((comment) => comment.id));
+          all.push(...shared.comments.filter((comment) => !ids.has(comment.id)));
+          pages += 1;
+        }
         queryClient.setQueryData<CommentPageMeta>(paginationKey, {
           hasMore: shared.hasMore,
           nextCursor: shared.nextCursor,
           isLoadingMore: false,
+          pages,
         });
-        return mergeCommentSources(shared.comments, localComments, ownerId);
+        return mergeCommentSources(all, localComments, ownerId);
       } catch (error) {
         // Local mode is a permitted fallback only when the server explicitly
         // says the feature is disabled. Network errors, auth failures and 5xx
@@ -180,6 +192,7 @@ export function useComments(postId?: string) {
         hasMore: page.hasMore,
         nextCursor: page.nextCursor,
         isLoadingMore: false,
+        pages: (currentMeta.pages ?? 1) + 1,
       });
     } catch (error) {
       queryClient.setQueryData<CommentPageMeta>(paginationKey, {
@@ -199,6 +212,7 @@ export function useComments(postId?: string) {
       content: string;
       authorName: string;
       isConfidential?: boolean;
+      mentions?: TaggedPersonRef[];
     }) => {
       const queryKey = commentQueryKey(variables.postId, ownerId);
       await queryClient.cancelQueries({ queryKey });
@@ -217,6 +231,7 @@ export function useComments(postId?: string) {
         isConfidential: variables.isConfidential,
         isOptimistic: true,
         sourceLinks,
+        mentions: variables.mentions?.length ? variables.mentions : undefined,
       };
       queryClient.setQueryData<Comment[]>(queryKey, (old = []) => [...old, optimisticComment]);
       return { previous, queryKey };
@@ -227,12 +242,14 @@ export function useComments(postId?: string) {
       content,
       authorName,
       isConfidential = false,
+      mentions,
     }: {
       postId: string;
       parentId: string | null;
       content: string;
       authorName: string;
       isConfidential?: boolean;
+      mentions?: TaggedPersonRef[];
     }) => {
       if (!ownerId) throw new Error("Sign in or continue as a guest before replying.");
       const sourceLinks = countSourceLinks(content);
@@ -249,6 +266,7 @@ export function useComments(postId?: string) {
         createdAt: Date.now(),
         isConfidential,
         sourceLinks,
+        mentions: mentions?.length ? mentions : undefined,
       };
 
       if (!isConfidential && env.apiEnabled && env.features.sharedComments && !isGuestUser(user)) {
@@ -266,6 +284,7 @@ export function useComments(postId?: string) {
             deliveryState: "shared",
             isConfidential: false,
             sourceLinks,
+            mentions: mentions?.length ? mentions : undefined,
           } satisfies Comment;
         } catch (error) {
           // Fall back only for the explicit database/deployment flag-off
@@ -337,6 +356,9 @@ export function useComments(postId?: string) {
    */
   const { mutateAsync: voteCommentMutation } = useMutation({
     onMutate: async ({ id, direction, postId: targetPostId }) => {
+      // Defense in depth: the exported wrapper is not the only boundary.
+      // Never optimistically write a vote while voting is release-disabled.
+      if (!votingAvailable()) throw new Error("Voting temporarily unavailable");
       // Optimistic UI — update the cache instantly so the user sees
       // their vote register with zero latency. If the mutation fails,
       // onMutate's snapshot is restored. This matches Reddit's vote
@@ -366,6 +388,7 @@ export function useComments(postId?: string) {
       return { previous, queryKey };
     },
     mutationFn: async ({ id, direction, postId: targetPostId }: { id: string; direction: "up" | "down"; postId: string }) => {
+      if (!votingAvailable()) throw new Error("Voting temporarily unavailable");
       if (!ownerId) throw new Error("Sign in or continue as a guest before reacting to a local comment.");
       const comment = await idb.getStrict<Comment>(STORE, id);
       if (!comment || comment.localOwnerId !== ownerId) throw new Error("Comment not found");
@@ -440,6 +463,7 @@ export function useComments(postId?: string) {
    */
   const { mutateAsync: voteClassification } = useMutation({
     onMutate: async ({ id, classification, postId: targetPostId }) => {
+      if (!votingAvailable()) throw new Error("Voting temporarily unavailable");
       const queryKey = commentQueryKey(targetPostId, ownerId);
       await queryClient.cancelQueries({ queryKey });
       const previous = queryClient.getQueryData<Comment[]>(queryKey);
@@ -471,6 +495,7 @@ export function useComments(postId?: string) {
       return { previous, queryKey };
     },
     mutationFn: async ({ id, classification, postId: targetPostId }: { id: string; classification: "house" | "mouth"; postId: string }) => {
+      if (!votingAvailable()) throw new Error("Voting temporarily unavailable");
       if (!ownerId) throw new Error("Sign in or continue as a guest before classifying a local comment.");
       const comment = await idb.getStrict<Comment>(STORE, id);
       if (!comment || comment.localOwnerId !== ownerId) throw new Error("Comment not found for the active account.");
@@ -621,7 +646,14 @@ export function useComments(postId?: string) {
    */
 
   // Reject before React Query's optimistic callbacks, IndexedDB or analytics.
-  const addComment = (args: { postId: string; parentId: string | null; content: string; authorName: string; isConfidential?: boolean }) =>
+  const addComment = (args: {
+    postId: string;
+    parentId: string | null;
+    content: string;
+    authorName: string;
+    isConfidential?: boolean;
+    mentions?: TaggedPersonRef[];
+  }) =>
     !ownerId
       ? Promise.reject(new Error("Sign in or continue as a guest before replying."))
       : args.isConfidential

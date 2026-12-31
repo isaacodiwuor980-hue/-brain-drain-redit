@@ -27,14 +27,14 @@ const SAMPLE_CONTENT = [
   },
 ];
 
-export function validateSampleSeedConfig(env = process.env, userId) {
+export function validateSampleSeedConfig(env = process.env, userId?: string) {
   if (env.ALLOW_SAMPLE_POST_SEED !== "true") {
     throw new Error("Set ALLOW_SAMPLE_POST_SEED=true to explicitly permit staging sample-post seeding.");
   }
   if (env.NODE_ENV === "production") {
     throw new Error("Sample-post seeding is disabled in NODE_ENV=production.");
   }
-  if (!UUID_PATTERN.test(userId ?? "")) {
+  if (!UUID_PATTERN.test(userId ?? "") || !userId) {
     throw new Error("--user-id must be a valid Supabase Auth UUID.");
   }
   if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
@@ -66,7 +66,7 @@ export function validateSampleSeedConfig(env = process.env, userId) {
   };
 }
 
-export function buildSamplePosts(userId, now = new Date()) {
+export function buildSamplePosts(userId: string, now = new Date()) {
   if (!UUID_PATTERN.test(userId ?? "")) throw new Error("A valid Supabase Auth UUID is required.");
   const safeUserId = userId.replace(/-/g, "").toLowerCase();
   return SAMPLE_CONTENT.map((sample, index) => ({
@@ -79,14 +79,20 @@ export function buildSamplePosts(userId, now = new Date()) {
   }));
 }
 
-async function requestJson(fetchImpl, url, init, label, allowedStatuses = [200]) {
+async function requestJson(
+  fetchImpl: typeof globalThis.fetch,
+  url: string,
+  init: RequestInit,
+  label: string,
+  allowedStatuses = [200],
+) {
   let response;
   try {
     response = await fetchImpl(url, init);
   } catch {
     throw new Error(`${label} request failed because the endpoint was unreachable.`);
   }
-  let body = null;
+  let body: Record<string, unknown> | unknown[] | null = null;
   if (response.status !== 204) {
     try { body = await response.json(); } catch { body = null; }
   }
@@ -100,9 +106,14 @@ export async function seedSamplePosts({
   env = process.env,
   args = process.argv.slice(2),
   fetchImpl = globalThis.fetch,
-  log = (message) => console.log(message),
+  log = (message: string) => console.log(message),
+}: {
+  env?: NodeJS.ProcessEnv;
+  args?: string[];
+  fetchImpl?: typeof globalThis.fetch;
+  log?: (message: string) => void;
 } = {}) {
-  let userId;
+  let userId: string | undefined;
   for (let index = 0; index < args.length; index += 1) {
     if (args[index] === "--user-id" && args[index + 1]) userId = args[index + 1];
   }
@@ -115,16 +126,16 @@ export async function seedSamplePosts({
 
   const adminUser = await requestJson(
     fetchImpl,
-    `${config.supabaseUrl}/auth/v1/admin/users/${encodeURIComponent(userId)}`,
+    `${config.supabaseUrl}/auth/v1/admin/users/${encodeURIComponent(config.userId)}`,
     { method: "GET", headers },
     "Verify staging Auth user",
-  );
+  ) as { user?: { id?: string }; id?: string } | null;
   const verifiedUser = adminUser?.user ?? adminUser;
-  if (verifiedUser?.id !== userId) {
+  if (verifiedUser?.id !== config.userId) {
     throw new Error("The requested Auth user could not be verified in the staging project.");
   }
 
-  const posts = buildSamplePosts(userId);
+  const posts = buildSamplePosts(config.userId);
   const inserted = await requestJson(
     fetchImpl,
     `${config.supabaseUrl}/rest/v1/posts`,

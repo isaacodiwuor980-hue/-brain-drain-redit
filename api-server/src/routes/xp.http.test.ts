@@ -4,8 +4,8 @@ import type { Server } from "node:http";
 
 /**
  * XP route invariants:
- *   * amounts are never accepted from the client;
- *   * both endpoints are closed until their server feature flags are set;
+ *   * no caller can award XP; the database does that;
+ *   * the leaderboard is closed until its server feature flag is set;
  *   * a leaderboard is exactly what the ledger says — malformed rows are dropped,
  *     never invented.
  */
@@ -70,26 +70,17 @@ vi.mock("../middleware/auth", () => ({
   },
 }));
 
-const { SupabaseError } = await import("../lib/supabase");
 const { default: router } = await import("./xp");
 
 let server: Server;
 let baseUrl = "";
-const awardRow = {
-  owner_id: "00000000-0000-4000-8000-00000000000a",
-  action: "post_created",
-  amount: 10,
-  awarded_at: "2026-12-17T10:00:00.000Z",
-  total: 35,
-  replayed: false,
-};
 
 beforeAll(async () => {
   const app = express();
   app.use(express.json());
   app.use("/api", router);
-  await new Promise<void>((resolve) => {
-    server = app.listen(0, "127.0.0.1", resolve);
+  await new Promise<void>((resolve, reject) => {
+    server = app.listen(0, "127.0.0.1", (error) => (error ? reject(error) : resolve()));
   });
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("No test server port");
@@ -109,7 +100,7 @@ beforeEach(() => {
   state.ledgerFlag = { enabled: false };
   state.boardFlag = { enabled: false };
   state.auth = { uid: "00000000-0000-4000-8000-00000000000a" };
-  state.rpc.mockResolvedValue(awardRow);
+  state.rpc.mockReset();
 });
 
 const award = (body: unknown = { action: "post_created", idempotencyKey: "post-abc-123" }) =>
@@ -146,59 +137,11 @@ describe("server-authoritative XP", () => {
     expect(state.rpc).not.toHaveBeenCalled();
   });
 
-  it("never accepts an amount from the client", async () => {
+  it("gives callers no way to award XP", async () => {
     state.ledgerFlag = { enabled: true };
-    const tampered = await award({
-      action: "post_created",
-      idempotencyKey: "post-abc-123",
-      amount: 999999,
-    });
-    expect(tampered.status).toBe(400);
+    state.boardFlag = { enabled: true };
+    expect((await award()).status).toBe(404);
     expect(state.rpc).not.toHaveBeenCalled();
-
-    const honest = await award();
-    expect(honest.status).toBe(201);
-    expect(state.rpc).toHaveBeenCalledWith("award_xp_v1", {
-      p_owner: "00000000-0000-4000-8000-00000000000a",
-      p_action: "post_created",
-      p_idempotency_key: "post-abc-123",
-    });
-  });
-
-  it("rejects malformed actions and short idempotency keys", async () => {
-    state.ledgerFlag = { enabled: true };
-    expect((await award({ action: "POST Created", idempotencyKey: "post-abc-123" })).status).toBe(
-      400,
-    );
-    expect((await award({ action: "post_created", idempotencyKey: "short" })).status).toBe(400);
-    expect(state.rpc).not.toHaveBeenCalled();
-  });
-
-  it("reports a replay as 200 rather than a second award", async () => {
-    state.ledgerFlag = { enabled: true };
-    state.rpc.mockResolvedValue({ ...awardRow, replayed: true });
-    const response = await award();
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toMatchObject({ replayed: true, amount: 10 });
-  });
-
-  it("refuses to confirm an award the database did not return", async () => {
-    state.ledgerFlag = { enabled: true };
-    state.rpc.mockResolvedValue({ ...awardRow, amount: 0 });
-    expect((await award()).status).toBe(503);
-  });
-
-  it("maps unknown actions and ineligible accounts", async () => {
-    state.ledgerFlag = { enabled: true };
-    state.rpc.mockRejectedValueOnce(
-      new SupabaseError("bad action", 400, JSON.stringify({ code: "22023" })),
-    );
-    expect((await award()).status).toBe(400);
-
-    state.rpc.mockRejectedValueOnce(
-      new SupabaseError("denied", 403, JSON.stringify({ code: "42501" })),
-    );
-    expect((await award()).status).toBe(403);
   });
 
   it("returns an empty board rather than inventing one", async () => {
@@ -235,8 +178,8 @@ describe("server-authoritative XP", () => {
   });
 
   it("reports an unavailable ledger instead of a zero score", async () => {
-    state.ledgerFlag = { enabled: true };
+    state.boardFlag = { enabled: true };
     state.rpc.mockRejectedValueOnce(new Error("network"));
-    expect((await award()).status).toBe(503);
+    expect((await board()).status).toBe(503);
   });
 });

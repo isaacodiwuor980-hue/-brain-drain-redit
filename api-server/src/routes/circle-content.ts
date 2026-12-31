@@ -40,12 +40,6 @@ const MediaRegistrationSchema = z.object({
   }
 });
 
-const SchedulePostSchema = z.object({
-  title: z.string().trim().min(1).max(160).optional().nullable(),
-  content: z.string().trim().min(1).max(10_000),
-  scheduledFor: z.string().datetime({ offset: true }),
-}).strict();
-
 function requireCircleContent(_req: Request, res: Response, next: NextFunction) {
   res.setHeader("Cache-Control", "no-store");
   if (!CIRCLE_RELEASE_GATES.communityContent || !config.features.sharedCircleContentEnabled) {
@@ -250,44 +244,10 @@ router.delete("/communities/:id/media/:mediaId", requireSharedCircles, requireCi
   }
 });
 
-router.post("/communities/:id/scheduled-posts", requireSharedCircles, requireCircleContent, requireAuth, requireMappedIdentity, async (req, res) => {
-  const id = CircleIdSchema.safeParse(req.params.id);
-  const body = SchedulePostSchema.safeParse(req.body);
-  const requestId = readIdempotencyKey(req, res);
-  if (!id.success || !body.success || !requestId) {
-    if (!res.headersSent) res.status(400).json({ error: "Invalid scheduled post" });
-    return;
-  }
-  try {
-    const rows = await supabase.rpc<Array<{
-      scheduled_post_id: string;
-      scheduled_for: string;
-      status: string;
-    }>>("schedule_community_post_v1", {
-      p_community_id: id.data,
-      p_actor_id: req.mappedUserId!,
-      p_title: body.data.title ?? null,
-      p_content: body.data.content,
-      p_scheduled_for: body.data.scheduledFor,
-      p_request_id: requestId,
-      p_request_fingerprint: fingerprintPayload({ communityId: id.data, ...body.data }),
-    });
-    const scheduled = Array.isArray(rows) ? rows[0] : undefined;
-    if (!scheduled) {
-      res.status(503).json({ error: "Scheduled post service unavailable" });
-      return;
-    }
-    res.status(201).json({
-      scheduledPost: {
-        id: scheduled.scheduled_post_id,
-        scheduledFor: scheduled.scheduled_for,
-        status: scheduled.status,
-      },
-      source: "supabase",
-    });
-  } catch (error) {
-    handleContentError(error, res, "Failed to schedule Circle post");
-  }
+// Nothing publishes scheduled posts yet, so none are accepted: storing one
+// would promise a post that never appears.
+router.post("/communities/:id/scheduled-posts", requireSharedCircles, requireCircleContent, requireAuth, requireMappedIdentity, (_req, res) => {
+  res.status(503).json({ error: "Scheduling posts is not available yet.", code: "SCHEDULING_UNAVAILABLE" });
 });
 
 export default router;

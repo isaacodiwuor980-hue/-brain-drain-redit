@@ -29,12 +29,12 @@ describe("RLS initplan optimization migration", () => {
           USING (current_setting('request.jwt.claim.role', true) = 'anon');
       `);
       await db.exec("GRANT SELECT ON public.policy_test TO authenticated");
-      const before = await db.query("SELECT count(*)::int AS count FROM pg_policies WHERE schemaname='public' AND tablename='policy_test'");
+      const before = await db.query<{ count: number }>("SELECT count(*)::int AS count FROM pg_policies WHERE schemaname='public' AND tablename='policy_test'");
       await db.exec(migration);
-      const after = await db.query("SELECT count(*)::int AS count FROM pg_policies WHERE schemaname='public' AND tablename='policy_test'");
+      const after = await db.query<{ count: number }>("SELECT count(*)::int AS count FROM pg_policies WHERE schemaname='public' AND tablename='policy_test'");
       expect(after.rows[0].count).toBe(before.rows[0].count);
 
-      const policies = await db.query("SELECT qual, with_check FROM pg_policies WHERE schemaname='public' AND tablename='policy_test'");
+      const policies = await db.query<{ qual: string | null; with_check: string | null }>("SELECT qual, with_check FROM pg_policies WHERE schemaname='public' AND tablename='policy_test'");
       expect(policies.rows.some((row) => String(row.qual ?? '').toLowerCase().includes('select auth.uid()'))).toBe(true);
       expect(policies.rows.some((row) => String(row.qual ?? '').toLowerCase().includes('select current_setting('))).toBe(true);
 

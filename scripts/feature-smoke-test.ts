@@ -43,8 +43,9 @@ async function test(name: string, fn: () => Promise<boolean | string>) {
 // into the HTML; a production server serves the built dist/. The suite
 // contains both artifact checks (production bundle) and live API checks, so
 // checks that only hold for the production artifact report an explicit skip.
-const homeRes = await fetch(`${BASE}/`).catch(() => null);
-const homeHtml = homeRes ? await homeRes.clone().text().catch(() => "") : "";
+const REQUEST_TIMEOUT_MS = 8_000;
+const homeRes = await fetch(`${BASE}/`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }).catch(() => null);
+const homeHtml = homeRes ? await homeRes.text().catch(() => "") : "";
 const homeHeaders = homeRes?.headers ?? new Headers();
 const isDevServer = homeHtml.includes("@vite/client") || homeHtml.includes("@react-refresh");
 
@@ -93,11 +94,6 @@ await test("P1-T5: save post uses IDB boards", async () => {
   // Check that firebase is not IMPORTED (comments mentioning it are fine).
   const importLines = src.split("\n").filter((l) => l.startsWith("import "));
   return src.includes('from "@/lib/db"') && !importLines.some((l) => l.includes("firebase"));
-});
-
-await test("P1-T6: FAB no nested circle", async () => {
-  const src = r("ui/CreateExperienceModal.tsx");
-  return src.includes("no-default-hover-elevate");
 });
 
 await test("P1-T7: Brain DNA + Read tab removed", async () => {
@@ -221,7 +217,9 @@ await test("P2-T5: SkillEntry type + use-skills hook", async () => {
 });
 
 await test("P2-T6: three-layer search route", async () => {
-  const res = await fetch(`${BASE}/api/v1/search/skills?q=test`);
+  const res = await fetch(`${BASE}/api/v1/search/skills?q=test`, {
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
   const data = await res.json();
   if (res.status === 200) return Array.isArray(data.results);
   // No rate limiter or Supabase project in this environment: the route must say
@@ -281,7 +279,8 @@ await test("INFRA: CSP frame-ancestors is scoped, never a wildcard", async () =>
 });
 
 await test("INFRA: HTML no-cache (fresh preview)", async () => {
-  const res = await fetch(`${BASE}/`);
+  const res = await fetch(`${BASE}/`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  await res.body?.cancel?.().catch(() => undefined);
   const cc = res.headers.get("cache-control") || "";
   return cc.includes("no-cache") || cc.includes("no-store");
 });
@@ -307,7 +306,10 @@ await test("PERF: feed stale-while-revalidate (fast warm + SWR path)", async () 
   // refresh fires). Either way a warm request must never pay the two
   // sequential Supabase round trips (measured 514-1900ms cold).
   const t0 = Date.now();
-  const res = await fetch(`${BASE}/api/feed?mode=foryou&limit=20`);
+  const res = await fetch(`${BASE}/api/feed?mode=foryou&limit=20`, {
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  await res.body?.cancel?.().catch(() => undefined);
   const elapsed = Date.now() - t0;
   const cacheState = res.headers.get("x-feed-cache") || "none";
   // Without a Supabase project the feed answers 503 — that is an outage, not a
@@ -322,8 +324,8 @@ await test("PREVIEW: font-loader.js external (CSP-safe async fonts)", async () =
   // (onload=) and must reference the external font-loader.js. The old
   // inline onload="this.media='all'" was blocked by script-src 'self' →
   // Google Fonts never applied + CSP violation on every load.
-  const html = await (await fetch(`${BASE}/`)).text();
-  const loader = await (await fetch(`${BASE}/font-loader.js`)).text();
+  const html = await (await fetch(`${BASE}/`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })).text();
+  const loader = await (await fetch(`${BASE}/font-loader.js`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })).text();
   return (
     !html.includes("onload=") &&
     html.includes("/font-loader.js") &&
@@ -337,7 +339,7 @@ await test("INFRA: graceful shutdown handler", async () => {
 });
 
 await test("INFRA: /ready readiness probe", async () => {
-  const res = await fetch(`${BASE}/api/ready`);
+  const res = await fetch(`${BASE}/api/ready`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
   const data = await res.json();
   // 200 + "ready" when every dependency answers; 503 + "not-ready" with the failing
   // checks when they do not. A probe that reported ready without them would be

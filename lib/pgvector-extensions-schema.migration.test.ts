@@ -18,7 +18,7 @@ describe("pgvector extension schema migration", () => {
           AS $$ SELECT 1 WHERE false $$;
       `);
       await db.exec(migration);
-      const result = await db.query(`
+      const result = await db.query<{ proconfig: string[] | null }>(`
         SELECT proconfig
         FROM pg_proc p
         JOIN pg_namespace n ON n.oid = p.pronamespace

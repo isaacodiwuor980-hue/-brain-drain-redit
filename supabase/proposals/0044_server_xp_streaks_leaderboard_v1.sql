@@ -1,3 +1,4 @@
+-- SUPERSEDED by migrations/20261227093000_xp_awarded_by_database_v1.sql. Do not apply.
 -- PROPOSAL ONLY — do not apply.
 --
 -- Item M: Server-authoritative XP event ledger and SQL-computed rankings.

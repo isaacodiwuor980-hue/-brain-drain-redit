@@ -221,7 +221,7 @@ Clicks, session duration and comment volume are secondary diagnostics, not succe
 
 Verified source inspection on the parent branch found:
 - `api-server/src/routes/feed.ts` has source-owned hard-off switches for shared feed reads and live TSRG. Shared reads are disabled because visibility, block, moderation, and two-account authorization controls are incomplete.
-- `lib/content-release-gates.ts` keeps shared posts, shared comments and weighted voting disabled.
+- `api-server/src/lib/content-release-gates.ts` keeps shared posts, shared comments and weighted voting disabled.
 - `api-server/src/routes/vote-state-v2.ts` now rejects weighted vote-state reads and writes for comment targets with `COMMENT_VOTES_BINARY_ONLY` before calling the SQL RPC. However, migration `0024` still permits `target_type = 'comment'` if a service-role caller reaches the RPC directly. The database-layer contract remains unresolved and the migration has not been changed or applied.
 - `feed/CommentThread.tsx` no longer contains the legacy weighted-comment hook or tier dialog. It renders disabled binary up/down placeholders only. The API independently rejects weighted comment targets with `COMMENT_VOTES_BINARY_ONLY`. Replace the placeholders with functional binary voting only after a separate comment-vote API, storage, authorization and immutable snapshot contract exist.
 - The current comment route does not return comment voter cohort snapshots. The required author/voter snapshot data, server-owned aggregation, and safe schema have not been implemented.

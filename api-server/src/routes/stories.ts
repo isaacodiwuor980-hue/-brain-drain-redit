@@ -135,11 +135,13 @@ export async function storageRequest(
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let activeResponse: globalThis.Response | null = null;
   try {
     const response = await fetch(
       `${config.supabase.url.replace(/\/+$/, "")}/storage/v1/${path.replace(/^\/+/, "")}`,
       { ...init, signal: controller.signal },
     );
+    activeResponse = response;
 
     // Keep the deadline active through response-body consumption. Fetch only
     // resolving its headers does not mean the Storage request has completed.
@@ -151,9 +153,12 @@ export async function storageRequest(
         controller.signal.removeEventListener("abort", onAbort);
         callback();
       };
-      const onAbort = () => finish(() => reject(
-        Object.assign(new Error("Storage request timed out"), { name: "AbortError" }),
-      ));
+      const onAbort = () => {
+        void activeResponse?.body?.cancel?.().catch(() => undefined);
+        finish(() => reject(
+          Object.assign(new Error("Storage request timed out"), { name: "AbortError" }),
+        ));
+      };
       controller.signal.addEventListener("abort", onAbort, { once: true });
       if (controller.signal.aborted) {
         onAbort();
@@ -556,7 +561,11 @@ router.get(
         return;
       }
 
-      const visibleRows = await filterBlockedAuthorRows(viewerId, publicRows);
+      // One Story with a bad stored path is left out; it used to take every
+      // Story down with it.
+      const visibleRows = (await filterBlockedAuthorRows(viewerId, publicRows)).filter((row) =>
+        (row.attachments ?? []).every((attachment) =>
+          !["image", "video", "file"].includes(attachment.kind) || safeObjectPath(row.user_id, attachment.url)));
       const ids = visibleRows.map((row) => row.id);
       let viewed = new Set<string>();
       if (viewerId && ids.length) {
@@ -596,7 +605,6 @@ router.get(
       for (const row of visibleRows) {
         for (const attachment of row.attachments ?? []) {
           if (["image", "video", "file"].includes(attachment.kind)) {
-            if (!safeObjectPath(row.user_id, attachment.url)) throw new Error("Invalid stored Story media path");
             mediaPaths.push(attachment.url);
           }
         }

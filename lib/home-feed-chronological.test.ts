@@ -7,7 +7,7 @@ const posts = [
   {id: "old", topicId:"t1", createdAt: 1, reactions: {upvote:999}},
   {id: "new", topicId:"t1", createdAt: 10, reactions: {downvote:999}},
   {id: "other", topicId:"t2", createdAt: 11},
-] as Post[];
+] as unknown as Post[];
 describe("home feed chronological integration gate", () => {
   it("ignores vote counts and behavioral ranking, filters by requested topic, preserves input", () => {
     const before = structuredClone(posts);

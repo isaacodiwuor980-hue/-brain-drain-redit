@@ -475,10 +475,10 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
   };
 
   return (
-    <div className="flex h-[520px] border border-border/50 rounded-[16px] overflow-hidden bg-background">
+    <div className="flex flex-col md:flex-row md:h-[520px] border border-border/50 rounded-[16px] overflow-hidden bg-background">
 
       {/* ── Left: Node List ── */}
-      <div className="w-[220px] shrink-0 border-r border-border/50 flex flex-col bg-card/50">
+      <div className="w-full h-40 md:h-auto md:w-[220px] shrink-0 border-b md:border-b-0 md:border-r border-border/50 flex flex-col bg-card/50">
         <div className="p-3 border-b border-border/50 flex justify-between items-center bg-card">
           <span className="text-xs font-mono text-muted-foreground uppercase tracking-wider">
             Nodes ({editableNodes.length})
@@ -526,19 +526,19 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
             ))}
             {editableNodes.length === 0 && (
               <p className="text-center p-4 text-xs text-muted-foreground">
-                No nodes yet. Click&nbsp;+ to add one.
+                No questions yet. Tap&nbsp;+ to add one.
               </p>
             )}
           </div>
         </ScrollArea>
 
-        <p className="p-2 text-[11px] text-muted-foreground border-t border-border/50 leading-snug">
+        <p className="hidden md:block p-2 text-[11px] text-muted-foreground border-t border-border/50 leading-snug">
           Self-referencing binary tree. First node becomes the root.
         </p>
       </div>
 
       {/* ── Right: Editor ── */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="h-[420px] md:h-auto md:flex-1 flex flex-col min-w-0">
         {/* Topology validation bar */}
         <div className="px-3 py-2 border-b border-border/50 bg-card/40 flex items-center justify-between gap-2 shrink-0">
           <button
@@ -901,8 +901,17 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
             </ScrollArea>
           </>
         ) : (
-          <div className="flex-1 flex items-center justify-center text-sm text-muted-foreground">
-            Select a node to edit. First node will become root.
+          <div className="flex-1 flex flex-col items-center justify-center gap-3 p-4 text-center text-sm text-muted-foreground">
+            {editableNodes.length === 0 ? (
+              <>
+                <p>A brain starts with one question.</p>
+                <Button type="button" onClick={addNode} data-testid="button-add-first-question">
+                  <Plus className="w-4 h-4 mr-1" /> Add the first question
+                </Button>
+              </>
+            ) : (
+              <p>Select a question or outcome to edit it.</p>
+            )}
           </div>
         )}
       </div>

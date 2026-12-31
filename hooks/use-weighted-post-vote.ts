@@ -91,6 +91,8 @@ export function useWeightedPostVote(postId: string) {
           ? { direction: result.direction, tier: result.tier }
           : null,
       });
+      // The reading order of the thread depends on the viewer's vote.
+      void queryClient.invalidateQueries({ queryKey: ["comments", "post", postId] });
     },
     onError: (error) => {
       const reconcile = shouldReconcileWeightedVoteError(error);

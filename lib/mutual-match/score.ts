@@ -18,9 +18,10 @@
  * MutualUtility is bidirectional supply/demand overlap:
  *   A_helps_B = |A.offers ∩ B.needs| / max(1, |B.needs|)
  *   B_helps_A = |B.offers ∩ A.needs| / max(1, |A.needs|)
- *   utility   = (A_helps_B + B_helps_A) / 2, doubled (capped at 1) when BOTH
- *               directions are non-zero — true two-way matches (Farmer ↔
- *               Businessman, Student ↔ Teacher) must outrank one-way favors.
+ *   covered   = (A_helps_B + B_helps_A) / 2
+ *   utility   = 0.5 + covered / 2 when BOTH directions are non-zero, else
+ *               covered — true two-way matches (Farmer ↔ Businessman, Student ↔
+ *               Teacher) always outrank one-way favors.
  *
  * OCEAN comes from the existing BFI-10 rows (1–5 Likert), normalized to
  * [0,1]; emotional_stability is the inversion of neuroticism. Conscientiousness
@@ -28,13 +29,15 @@
  * extraversion allows complementary balance (quiet builder ↔ outgoing seller).
  * The style half blends in inverse-Euclidean communication-vector similarity.
  *
- * Chronotype is cosine similarity over the two 24-bucket hourly histograms.
+ * Chronotype is cosine similarity over the two 24-bucket hourly histograms,
+ * bucketed by UTC hour so it measures when two people are actually around.
  *
  * Proximity scores H3 res-8 cells: same cell = 1.0, adjacent ring decays
  * with grid distance; no cells on either side = 0 (see header).
  */
 
 import { communicationSimilarity } from "./communication";
+import { dnaSimilarity, MATCH_LANGUAGES, sharedLanguages, type DnaAnswers, type MatchLanguage } from "./preferences";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -51,6 +54,11 @@ export interface OceanTraits {
 }
 
 export interface MatchInputs {
+  /** Optional, self-declared (see preferences.ts). */
+  myLanguages?: string[];
+  theirLanguages?: string[];
+  myDna?: DnaAnswers | null;
+  theirDna?: DnaAnswers | null;
   /** Caller's normalized offer tags. */
   myOffers: string[];
   /** Caller's normalized need tags. */
@@ -63,7 +71,7 @@ export interface MatchInputs {
   /** 4-float stylometric vectors, or null when no text signal exists. */
   myCommVector: number[] | null;
   theirCommVector: number[] | null;
-  /** 24 hourly buckets (client-local hour). */
+  /** 24 hourly buckets (UTC hour). */
   myHourlyActivity: number[] | null;
   theirHourlyActivity: number[] | null;
   /** H3 res-8 cells, or null when geolocation was never granted. */
@@ -71,6 +79,8 @@ export interface MatchInputs {
   theirH3Res8: string | null;
   /** Grid distance in cells between the two res-8 cells, null if unknown. */
   h3GridDistance: number | null;
+  /** Both users share a res-6 (city-district sized) cell. */
+  sameRegion?: boolean;
   /** [0,1] trust accumulator; defaults applied by the caller. */
   myTrust: number;
   theirTrust: number;
@@ -85,6 +95,7 @@ export interface MatchBreakdown {
 }
 
 export interface MatchScoreResult {
+  sharedLanguages?: string[];
   score: number;
   breakdown: MatchBreakdown;
   /** True when both utility directions are non-zero (2× bonus applied). */
@@ -103,6 +114,7 @@ export const MATCH_WEIGHTS = {
 } as const;
 
 const NEUTRAL = 0.5;
+const SAME_REGION_PROXIMITY = 0.25;
 const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
 
 // ---------------------------------------------------------------------------
@@ -117,6 +129,29 @@ export interface MutualUtilityResult {
   /** Overlap tags in both directions, for explanations. */
   matchedTags: string[];
 }
+
+/**
+ * A business that needs customers is helped by anyone who needs what it sells:
+ * that person IS the customer. So "customer" counts as offered by the other
+ * side when, and only when, they need something this side offers.
+ */
+export function withCustomers(
+  myOffers: readonly string[],
+  myNeeds: readonly string[],
+  theirOffers: readonly string[],
+  theirNeeds: readonly string[],
+): { myOffers: string[]; theirOffers: string[] } {
+  const buys = (needs: readonly string[], offers: readonly string[]) =>
+    needs.some((tag) => tag !== CUSTOMER && offers.includes(tag));
+  const add = (offers: readonly string[], wanted: readonly string[], isBuyer: boolean) =>
+    isBuyer && wanted.includes(CUSTOMER) && !offers.includes(CUSTOMER) ? [...offers, CUSTOMER] : [...offers];
+  return {
+    myOffers: add(myOffers, theirNeeds, buys(myNeeds, theirOffers)),
+    theirOffers: add(theirOffers, myNeeds, buys(theirNeeds, myOffers)),
+  };
+}
+
+const CUSTOMER = "customer";
 
 export function mutualUtility(
   aOffers: readonly string[],
@@ -137,8 +172,10 @@ export function mutualUtility(
     : [...aNeedSet].filter((tag) => bOfferSet.has(tag)).length / aNeedSet.size;
 
   const isMutual = aHelpsB > 0 && bHelpsA > 0;
-  let score = (aHelpsB + bHelpsA) / 2;
-  if (isMutual) score = Math.min(1, score * 2);
+  // One-way reaches at most 0.5. Two-way starts above 0.5 and keeps rising with
+  // how much of each side's needs is met, so two-way matches do not all tie.
+  const covered = (aHelpsB + bHelpsA) / 2;
+  const score = isMutual ? 0.5 + covered / 2 : covered;
 
   const matchedTags = [
     ...[...bNeedSet].filter((tag) => aOfferSet.has(tag)),
@@ -282,6 +319,9 @@ export function trustComponent(value: number | null | undefined): number {
 // Master formula
 // ---------------------------------------------------------------------------
 
+/** A language gap lowers a match but never hides it. */
+const NO_SHARED_LANGUAGE_FACTOR = 0.85;
+
 /**
  * Computes the spec's weighted MatchScore plus the breakdown and the
  * matched-tag evidence used by the "why they match" copy.
@@ -289,17 +329,18 @@ export function trustComponent(value: number | null | undefined): number {
  * Deterministic: same inputs → same score, no randomness, no I/O.
  */
 export function computeMatchScore(inputs: MatchInputs): MatchScoreResult {
-  const utility = mutualUtility(
-    inputs.myOffers,
-    inputs.myNeeds,
-    inputs.theirOffers,
-    inputs.theirNeeds,
-  );
+  const offers = withCustomers(inputs.myOffers, inputs.myNeeds, inputs.theirOffers, inputs.theirNeeds);
+  const utility = mutualUtility(offers.myOffers, inputs.myNeeds, offers.theirOffers, inputs.theirNeeds);
 
-  const proximity =
-    inputs.myH3Res8 && inputs.theirH3Res8 && inputs.h3GridDistance !== null
-      ? proximityScore(inputs.h3GridDistance)
-      : 0;
+  // Sharing the wider res-6 cell is worth a floor: a few kilometres apart is
+  // still the same part of town, which res-8 decay alone scores near zero.
+  const located = Boolean(inputs.myH3Res8 && inputs.theirH3Res8);
+  const proximity = !located
+    ? 0
+    : Math.max(
+        proximityScore(inputs.h3GridDistance),
+        inputs.sameRegion ? SAME_REGION_PROXIMITY : 0,
+      );
 
   const personalityAndStyle = oceanAndStyle(
     inputs.myOcean,
@@ -307,6 +348,16 @@ export function computeMatchScore(inputs: MatchInputs): MatchScoreResult {
     inputs.myCommVector,
     inputs.theirCommVector,
   );
+
+  // Friendship DNA, when both answered enough, counts as half of this part.
+  const dna = dnaSimilarity(inputs.myDna, inputs.theirDna);
+  const temperament = dna === null ? personalityAndStyle : (personalityAndStyle + dna) / 2;
+
+  // Only when both people named their languages is there anything to compare.
+  const mine = inputs.myLanguages ?? [];
+  const theirs = inputs.theirLanguages ?? [];
+  const common = sharedLanguages(mine, theirs);
+  const languageGap = mine.length > 0 && theirs.length > 0 && common.length === 0;
 
   const chronotype = chronotypeOverlap(
     inputs.myHourlyActivity,
@@ -318,7 +369,7 @@ export function computeMatchScore(inputs: MatchInputs): MatchScoreResult {
   const breakdown: MatchBreakdown = {
     mutualUtility: utility.score,
     proximity,
-    oceanAndStyle: personalityAndStyle,
+    oceanAndStyle: temperament,
     chronotype,
     trust,
   };
@@ -332,7 +383,8 @@ export function computeMatchScore(inputs: MatchInputs): MatchScoreResult {
   );
 
   return {
-    score,
+    score: languageGap ? score * NO_SHARED_LANGUAGE_FACTOR : score,
+    sharedLanguages: common,
     breakdown,
     isMutual: utility.isMutual,
     matchedTags: utility.matchedTags,
@@ -359,8 +411,12 @@ export function explainMatch(
         : `Tag overlap: ${tags}`,
     );
   }
-  if (breakdown.proximity > 0) {
-    reasons.push(`Nearby at H3 resolution 8 (proximity ${Math.round(breakdown.proximity * 100)}%)`);
+  const spoken = result.sharedLanguages ?? [];
+  if (spoken.length > 0) {
+    reasons.push(`You both speak ${spoken.map((code) => MATCH_LANGUAGES[code as MatchLanguage] ?? code).join(", ")}`);
+  }
+  if (breakdown.proximity >= 0.2) {
+    reasons.push(breakdown.proximity >= 0.5 ? "Very close to you" : "In your area");
   }
   if (breakdown.oceanAndStyle > 0.7) {
     reasons.push(`Compatible personality & communication style (${Math.round(breakdown.oceanAndStyle * 100)}%)`);

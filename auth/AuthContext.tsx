@@ -1,3 +1,6 @@
+import { env } from "@/lib/env";
+import { AgeCheckScreen } from "./AgeCheckScreen";
+import { birthdayError } from "@/lib/signup-validation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, ReactNode } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
 import { UserProfile } from "@/lib/types";
@@ -10,7 +13,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { BrainCircuit, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { OnboardingTour } from "@/components/onboarding/OnboardingTour";
 import { SignInScreen } from "./SignInScreen";
 import { SignupWizard, type SignupWizardInput, type SignupWizardResult } from "./SignupWizard";
 import {
@@ -20,6 +22,7 @@ import {
   stashPendingSignup,
   type SignupPersonalFields,
 } from "@/lib/pending-signup";
+import { assertPasswordNotLeaked } from "@/lib/leaked-password";
 import { fullName, normalizeEmail, normalizePhone } from "@/lib/signup-validation";
 import { buildProfilePatch, isEmptyProfilePatch } from "@/lib/profile-patch";
 import { clearRecentSearches } from "@/lib/recent-searches";
@@ -31,7 +34,6 @@ interface AuthContextType {
   profile: UserProfile | null;
   loading: boolean;
   isGuest: boolean;
-  signIn: () => Promise<void>;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   signUpWithEmail: (
     email: string,
@@ -39,6 +41,8 @@ interface AuthContextType {
     displayName: string,
     fields?: SignupPersonalFields,
   ) => Promise<SignupWizardResult>;
+  openSignIn: () => void;
+  openSignUp: () => void;
   logOut: () => Promise<void>;
   updateProfileData: (data: Partial<UserProfile>) => Promise<void>;
 }
@@ -138,13 +142,19 @@ function fallbackProfile(user: AppUser): UserProfile {
   };
 }
 
+type AuthScreen = "none" | "signin" | "signup";
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AppUser | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  // Set only once the server has returned this account's profile, so an outage
+  // never locks anyone out behind the age check.
+  const [serverProfileFor, setServerProfileFor] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
-  const [showSignup, setShowSignup] = useState(false);
+  const [authScreen, setAuthScreen] = useState<AuthScreen>("none");
   const [passwordRecoveryRequired, setPasswordRecoveryRequired] = useState(false);
+  const authScreenRef = useRef<AuthScreen>("none");
   const guestSessionActiveRef = useRef(false);
   // An explicit or persisted guest choice wins over a late bootstrap event.
   const guestOverrideRef = useRef(false);
@@ -152,9 +162,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const authGenerationRef = useRef(0);
   const providerMountedRef = useRef(false);
   const currentUserIdRef = useRef<string | null>(null);
-  const [showOnboarding, setShowOnboarding] = useState<boolean>(
-    () => !safeStorage.getItem(ONBOARDED_KEY),
-  );
   const { toast } = useToast();
   useEffect(() => {
     setLocalAnalyticsOwner(user?.uid ?? user?.id ?? null);
@@ -168,21 +175,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [queryClient]);
 
-  const finishOnboarding = () => {
-    safeStorage.setItem(ONBOARDED_KEY, "1");
-    setShowOnboarding(false);
-  };
+  const setAuthScreenSafe = useCallback((next: AuthScreen) => {
+    authScreenRef.current = next;
+    setAuthScreen(next);
+  }, []);
+
+  const openSignIn = useCallback(() => {
+    setAuthScreenSafe("signin");
+  }, [setAuthScreenSafe]);
+
+  const openSignUp = useCallback(() => {
+    setAuthScreenSafe("signup");
+  }, [setAuthScreenSafe]);
 
   useEffect(() => {
     let mounted = true;
     providerMountedRef.current = true;
-    const guestId = safeStorage.getItem(GUEST_STORAGE_KEY);
+    // With guest access off, a stored guest is ignored (its local data is kept).
+    const guestId = env.features.guestAccess ? safeStorage.getItem(GUEST_STORAGE_KEY) : null;
     guestIdRef.current = guestId;
     const storedSupabaseSession = supabaseAuth.getCurrentSession();
     guestSessionActiveRef.current = Boolean(guestId && !storedSupabaseSession);
     guestOverrideRef.current = Boolean(guestId && !storedSupabaseSession);
 
-    const restoreGuestSession = (uid: string) => {
+    const restoreGuestSession = (uid: string, requireOverride = true) => {
       const generation = authGenerationRef.current;
       const guestUser: AppUser = { id: uid, uid, displayName: "Guest Builder", email: null, photoURL: null };
       const defaultProfile = makeGuestProfile(uid);
@@ -200,11 +216,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           savedProfile &&
           mounted &&
           guestSessionActiveRef.current &&
-          guestOverrideRef.current &&
+          (!requireOverride || guestOverrideRef.current) &&
           currentUserIdRef.current === uid &&
           authGenerationRef.current === generation
         ) setProfile(savedProfile);
       });
+    };
+
+    const enterAutoGuest = () => {
+      if (!env.features.guestAccess || !mounted || guestOverrideRef.current || authScreenRef.current !== "none" || hasAuthCallbackInUrl()) {
+        return false;
+      }
+      const autoGuestId = guestIdRef.current || `guest-${crypto.randomUUID().substring(0, 8)}`;
+      guestIdRef.current = autoGuestId;
+      safeStorage.setItem(GUEST_STORAGE_KEY, autoGuestId);
+      safeStorage.setItem(ONBOARDED_KEY, "1");
+      guestSessionActiveRef.current = true;
+      // Leave guestOverrideRef false on automatic first-visit entry so a valid
+      // Supabase session arriving later still upgrades the session seamlessly.
+      supabaseAuth.clearLocalSession?.();
+      const guestProfile = makeGuestProfile(autoGuestId);
+      persistOwnedGuestProfile(guestProfile);
+      restoreGuestSession(autoGuestId, false);
+      return true;
     };
 
     // Restore a persisted guest only when there is no stored Supabase session.
@@ -228,13 +262,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       if (!session) {
         currentUserIdRef.current = null;
-        setShowSignup(false);
         const activeGuestId = guestIdRef.current;
         if (activeGuestId) {
           guestSessionActiveRef.current = true;
           guestOverrideRef.current = true;
-          supabaseAuth.clearLocalSession();
+          supabaseAuth.clearLocalSession?.();
           restoreGuestSession(activeGuestId);
+        } else if (enterAutoGuest()) {
+          setPasswordRecoveryRequired(false);
         } else {
           setUser(null);
           setProfile(null);
@@ -246,6 +281,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       guestSessionActiveRef.current = false;
       guestIdRef.current = null;
+      setAuthScreenSafe("none");
       currentUserIdRef.current = session.user.id;
       safeStorage.removeItem(GUEST_STORAGE_KEY);
       const nextUser = appUserFromSession(session);
@@ -256,6 +292,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         const remoteProfile = await loadSupabaseProfile(session);
         if (!mounted || authGenerationRef.current !== generation) return;
+        setServerProfileFor(session.user.id);
 
         // Email-confirmation flow: the wizard stashed birthday/gender/phone
         // locally because sign-up returned no session. Apply it once, for this
@@ -331,26 +368,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       void applySession(session);
     });
 
-    void supabaseAuth.initialize().catch((error: unknown) => {
-      if (!mounted || guestOverrideRef.current) return;
-      console.error("Supabase Auth initialization failed:", error);
-      const activeGuestId = guestIdRef.current;
-      if (activeGuestId) {
-        guestSessionActiveRef.current = true;
-        guestOverrideRef.current = true;
-        supabaseAuth.clearLocalSession();
-        restoreGuestSession(activeGuestId);
-      } else {
-        setUser(null);
-        setProfile(null);
-        setLoading(false);
-        toast({
-          title: "Authentication unavailable",
-          description: "Supabase Auth could not be reached. Continue as a guest or retry sign-in when your connection is available.",
-          variant: "destructive",
-        });
-      }
-    });
+    void supabaseAuth.initialize()
+      .then((initialSession) => {
+        if (!mounted || guestOverrideRef.current || currentUserIdRef.current || initialSession) return;
+        if (authScreenRef.current === "none" && !hasAuthCallbackInUrl()) {
+          enterAutoGuest();
+        }
+      })
+      .catch((error: unknown) => {
+        if (!mounted || guestOverrideRef.current) return;
+        console.error("Supabase Auth initialization failed:", error);
+        const activeGuestId = guestIdRef.current;
+        if (activeGuestId) {
+          guestSessionActiveRef.current = true;
+          guestOverrideRef.current = true;
+          supabaseAuth.clearLocalSession?.();
+          restoreGuestSession(activeGuestId);
+        } else if (enterAutoGuest()) {
+          // Allow local guest browsing when Supabase Auth cannot be reached on startup.
+        } else {
+          setUser(null);
+          setProfile(null);
+          setLoading(false);
+          toast({
+            title: "Authentication unavailable",
+            description: "Supabase Auth could not be reached. Continue as a guest or retry sign-in when your connection is available.",
+            variant: "destructive",
+          });
+        }
+      });
 
     return () => {
       mounted = false;
@@ -358,26 +404,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       authGenerationRef.current += 1;
       unsubscribe();
     };
-  }, [toast, purgeQueryCache]);
-
-  const signIn = async () => {
-    if (!supabaseAuth.isConfigured()) {
-      toast({ title: "Authentication not configured", description: "Set the Supabase URL and publishable key for this environment.", variant: "destructive" });
-      return;
-    }
-    setSigningIn(true);
-    guestOverrideRef.current = false;
-    guestSessionActiveRef.current = false;
-    // Keep a guest identity recoverable until Supabase confirms sign-in.
-    // applySession() removes the guest key only after a valid session arrives.
-    try {
-      await supabaseAuth.signInWithGoogle();
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Could not start Google sign-in.";
-      toast({ title: "Sign-in failed", description: message, variant: "destructive" });
-      setSigningIn(false);
-    }
-  };
+  }, [toast, purgeQueryCache, setAuthScreenSafe]);
 
   const signInWithEmail = async (email: string, password: string) => {
     setSigningIn(true);
@@ -387,7 +414,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await supabaseAuth.signInWithPassword(email, password);
       guestIdRef.current = null;
       safeStorage.removeItem(GUEST_STORAGE_KEY);
+      setAuthScreenSafe("none");
     } catch (error) {
+      if (guestIdRef.current) {
+        guestSessionActiveRef.current = true;
+        guestOverrideRef.current = true;
+      }
       const message = error instanceof Error ? error.message : "Could not sign in. Check your email and password.";
       toast({ title: "Sign-in failed", description: message, variant: "destructive" });
       throw error;
@@ -408,6 +440,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     guestSessionActiveRef.current = false;
     const normalizedEmail = normalizeEmail(email);
     try {
+      await assertPasswordNotLeaked(password);
       const session = await supabaseAuth.signUpWithPassword(normalizedEmail, password, displayName);
 
       // No session means Supabase requires email confirmation first. Keep the
@@ -462,9 +495,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       toast({ title: "Account created", description: `Welcome, ${displayName.trim()}! Your account is ready.` });
-      setShowSignup(false);
+      setAuthScreenSafe("none");
       return { needsEmailConfirmation: false };
     } catch (error) {
+      if (hadGuestSession && guestIdRef.current) {
+        guestSessionActiveRef.current = true;
+        guestOverrideRef.current = true;
+      }
       const message = error instanceof Error ? error.message : "Could not create account. Please try again.";
       toast({ title: "Sign-up failed", description: message, variant: "destructive" });
       throw error;
@@ -493,13 +530,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // During bootstrap, only allow guest mode when no Supabase session or
     // auth callback is waiting to be validated. This prevents a guest choice
     // from masking a valid account or OAuth callback.
-    if (duringBootstrap && hasAuthCallbackInUrl()) return Promise.resolve();
+    if (!env.features.guestAccess || (duringBootstrap && hasAuthCallbackInUrl())) return Promise.resolve();
 
+    setAuthScreenSafe("none");
     guestOverrideRef.current = true;
     guestSessionActiveRef.current = true;
     // Switching to guest clears only this browser's cached Supabase session;
     // it does not call the global logout endpoint or revoke other devices.
-    supabaseAuth.clearLocalSession();
+    supabaseAuth.clearLocalSession?.();
     purgeQueryCache();
     const generation = ++authGenerationRef.current;
     const previousUserId = currentUserIdRef.current;
@@ -511,6 +549,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const guestId = `guest-${crypto.randomUUID().substring(0, 8)}`;
     guestIdRef.current = guestId;
     safeStorage.setItem(GUEST_STORAGE_KEY, guestId);
+    safeStorage.setItem(ONBOARDED_KEY, "1");
     const guestUser: AppUser = { id: guestId, uid: guestId, displayName: "Guest Builder", email: null, photoURL: null };
     const guestProfile = makeGuestProfile(guestId);
     if (!providerMountedRef.current || authGenerationRef.current !== generation) return Promise.resolve();
@@ -526,6 +565,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logOut = async () => {
     authGenerationRef.current += 1;
+    setAuthScreenSafe("signin");
     clearRecentSearches(user?.uid ?? user?.id ?? currentUserIdRef.current);
     setLocalAnalyticsOwner(null);
     guestOverrideRef.current = false;
@@ -600,6 +640,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const completePasswordRecovery = async (password: string) => {
     if (password.length < 8) throw new Error("Use at least 8 characters for your new password.");
+    await assertPasswordNotLeaked(password);
     await supabaseAuth.updateUser({ password });
     setPasswordRecoveryRequired(false);
     toast({ title: "Password updated", description: "Your Supabase account password has been changed." });
@@ -614,9 +655,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           <span>Checking your saved session…</span>
         </div>
         <p className="max-w-sm text-center text-xs text-muted-foreground">
-          Supabase is taking longer than usual. You can continue locally without waiting. This clears the saved sign-in on this browser only; other devices stay signed in.
+          {env.features.guestAccess ? "Supabase is taking longer than usual. You can continue locally without waiting. This clears the saved sign-in on this browser only; other devices stay signed in." : "Supabase is taking longer than usual. Check your connection."}
         </p>
-        {!hasAuthCallbackInUrl() && (
+        {env.features.guestAccess && !hasAuthCallbackInUrl() && (
           <Button
             type="button"
             variant="outline"
@@ -633,44 +674,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return <PasswordRecoveryScreen onSubmit={completePasswordRecovery} onCancel={() => setPasswordRecoveryRequired(false)} />;
   }
 
-  if (!user) {
-    if (showOnboarding) {
-      return (
-        <OnboardingTour
-          onFinish={() => {
-            finishOnboarding();
-            setShowSignup(false);
-          }}
-          onTrySample={async () => {
-            safeStorage.setSession("brain-drain-open-sample", "1");
-            finishOnboarding();
-            await continueAsGuest();
-            if (guestSessionActiveRef.current && currentUserIdRef.current?.startsWith("guest-")) {
-              // AuthProvider is outside the router. Update the URL before the
-              // guest children mount so the router opens the sample workspace
-              // without a full reload. The query fallback works with blocked storage.
-              window.history.replaceState({}, "", "/library?sample=1");
-            }
-          }}
-        />
-      );
-    }
-    if (showSignup) {
+  if (!user || authScreen !== "none") {
+    if (authScreen === "signup") {
       return (
         <SignupWizard
           signingIn={signingIn}
-          onCancel={() => setShowSignup(false)}
+          onCancel={() => setAuthScreenSafe(user ? "none" : "signin")}
           onSignUp={startSignUp}
+          onResendConfirmation={(email) => supabaseAuth.resendSignupConfirmation(email)}
         />
       );
     }
     return (
       <SignInScreen
         signingIn={signingIn}
-        onGoogleSignIn={signIn}
         onEmailSignIn={signInWithEmail}
-        onCreateAccount={() => setShowSignup(true)}
-        onContinueAsGuest={continueAsGuest}
+        onCreateAccount={() => setAuthScreenSafe("signup")}
+        onContinueAsGuest={async () => {
+          if (user && isGuestUser(user)) {
+            setAuthScreenSafe("none");
+            return;
+          }
+          await continueAsGuest();
+        }}
+        onBackToFeed={user ? () => setAuthScreenSafe("none") : undefined}
         onPasswordReset={async (email) => {
           const trimmedEmail = email.trim();
           if (!trimmedEmail) {
@@ -688,8 +715,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     );
   }
 
+  const isMember = !isGuestUser(user);
+  if (
+    isMember && !signingIn && profile && serverProfileFor === user.uid &&
+    birthdayError(profile.personalDetails?.birthday ?? "") !== null
+  ) {
+    return (
+      <AgeCheckScreen
+        onConfirm={(birthday) =>
+          updateProfileData({
+            personalDetails: {
+              ...profile.personalDetails,
+              birthday,
+              visibility: { ...profile.personalDetails?.visibility, birthday: "only_me" },
+            },
+          })
+        }
+        onSignOut={logOut}
+      />
+    );
+  }
+
   return (
-    <AuthContext.Provider value={{ user, profile, loading, isGuest: isGuestUser(user), signIn, signInWithEmail, signUpWithEmail, logOut, updateProfileData }}>
+    <AuthContext.Provider value={{ user, profile, loading, isGuest: isGuestUser(user), signInWithEmail, signUpWithEmail, openSignIn, openSignUp, logOut, updateProfileData }}>
       {children}
     </AuthContext.Provider>
   );

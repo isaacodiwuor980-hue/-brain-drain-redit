@@ -14,16 +14,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mock = vi.hoisted(() => ({
   user: { id: "alice", uid: "alice" } as { id: string; uid: string } | null,
-  getAllStrict: vi.fn(async () => [] as unknown[]),
-  putStrict: vi.fn(async () => undefined),
-  putAllStrict: vi.fn(async () => undefined),
-  deleteStrict: vi.fn(async () => undefined),
+  getAllStrict: vi.fn<(...args: unknown[]) => Promise<unknown[]>>(async () => []),
+  putStrict: vi.fn<(...args: unknown[]) => Promise<void>>(async () => undefined),
+  putAllStrict: vi.fn<(...args: unknown[]) => Promise<void>>(async () => undefined),
+  deleteStrict: vi.fn<(...args: unknown[]) => Promise<void>>(async () => undefined),
 }));
 
 vi.mock("@/lib/db", () => ({ idb: mock }));
 vi.mock("@/components/auth/AuthContext", () => ({ useAuth: () => ({ user: mock.user }) }));
 
 const { useDailyChallenges } = await import("./use-daily-challenges");
+const { formatLocalDate } = await import("../lib/local-date");
 
 interface Api {
   challenges: { id: string; title: string; origin?: string; dateString: string }[];
@@ -64,7 +65,8 @@ async function render() {
   });
 }
 
-const today = new Date().toISOString().slice(0, 10);
+// The hook dates seeds in local time; UTC differs for part of every day.
+const today = formatLocalDate();
 
 const challenge = (over: Record<string, unknown> = {}) => ({
   id: "scenario-1",

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { ReactNode } from "react";
@@ -69,7 +69,12 @@ beforeEach(() => {
   root = createRoot(container);
 });
 
-function mount(onSave = vi.fn(async () => undefined)) {
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+});
+
+function mount(onSave = vi.fn<(next: Partial<UserProfile>) => Promise<void>>(async () => undefined)) {
   act(() => {
     root.render(
       <EditProfileModal isOpen onClose={() => undefined} profile={profile} onSave={onSave} />,

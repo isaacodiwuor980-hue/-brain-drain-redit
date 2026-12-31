@@ -1,9 +1,10 @@
-# Decisions and release gates — updated 14 December 2026
+# Decisions and release gates — updated 27 December 2026
 
 This file records only choices that are still open. Product and architecture decisions already made are stated below so they are not repeatedly reopened.
 
 ## Resolved product and architecture decisions
 
+- **Deployment target:** Cloudflare Workers + Workers Static Assets (`worker/index.ts`, `wrangler.jsonc`) with SQLite Durable Objects for API rate limiting is the selected production deployment target. Netlify is not the target or planned rollback platform.
 - **Authentication and identity:** Supabase Auth is the only active authentication provider. The verified Supabase Auth UUID is the canonical application identity. The active request path does not perform secondary identity mapping or shadow-user provisioning.
 - **Application data:** Supabase Postgres and Storage are the supported cloud backend. Browser-local IndexedDB state must be labelled as local and must not be described as cloud-synced until the API confirms it.
 - **Navigation:** Circles replace standalone Topics navigation. Keep legacy topic identifiers only where required for compatibility or internal classification.
@@ -17,7 +18,7 @@ This file records only choices that are still open. Product and architecture dec
 ## Remaining owner/operator decisions
 
 1. **Primary recovery objectives.** Confirm acceptable recovery-point and recovery-time objectives, backup retention, authorized operators and the isolated restore destination. A connected primary backup including Auth state and Storage object bytes must be restored and verified before structural changes.
-2. **API hosting.** Netlify is the selected static frontend host. The Express API is separate and needs a chosen HTTPS host, shared Redis, server-side Supabase service credentials, readiness monitoring and a reviewed routing/proxy design. Do not publish the frontend until the real API origin and runtime are verified.
+2. **Cloudflare Workers deployment & secrets.** Provision Wrangler secrets (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_PUBLISHABLE_KEY`, `RATE_LIMIT_HASH_SECRET`, `TSRG_CURSOR_SECRET`, `CIRCLE_INVITATION_TOKEN_SECRET`, `STORY_CLEANUP_SECRET`), bind `https://mindspool.app` DNS/TLS, monitor Cloudflare Workers Free-plan CPU (`10 ms`) and Durable Object row-write (`100k/day`) budgets under representative traffic, and complete two-account live Auth smoke checks (`npm run test:supabase:staging-auth-smoke`) against the staging API origin before cutover. Keep Node/Redis (`REDIS_URL`) operational parity only if running the standalone Express runtime (`server.ts`).
 3. **Data export and erasure.** Define what an account export includes across Postgres, Storage, IndexedDB and derived evidence; define deletion propagation, retention, legal holds, backup-restoration reconciliation and audit receipts. The current browser-local export/wipe is not a complete cloud export or account deletion.
 4. **Reaction shadow evaluation.** Do not shadow-write against the live toggle endpoint. Before a shadow comparison is approved, define a non-mutating read-only comparison, denominator/coverage rules, stable reaction versioning and idempotent writer semantics. Require independent concurrency tests and a review period with zero unexplained divergences.
 5. **Live ranking calibration.** Before enabling TSRG, define the reviewed outcome dataset, calibration window, cold-start treatment, privacy/opt-out behavior, subgroup and abuse evaluation, and latency/storage budgets. Rising and Fairness pools must have measured source signals before those labels are used.
@@ -25,4 +26,4 @@ This file records only choices that are still open. Product and architecture dec
 
 ## Current safe defaults
 
-Until those decisions and technical gates are completed: do not apply structural migrations to connected projects, do not enable shared feature flags, do not treat CI fixture restores as primary recovery evidence, and do not claim a Netlify deployment or production readiness.
+Until those decisions and technical gates are completed: do not apply structural migrations to connected projects, do not enable shared feature flags, do not treat CI fixture restores as primary recovery evidence, and do not claim a live Cloudflare or Netlify deployment or production readiness.

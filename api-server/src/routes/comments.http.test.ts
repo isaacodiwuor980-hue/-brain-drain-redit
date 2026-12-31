@@ -97,7 +97,7 @@ beforeAll(async () => {
   const app = express();
   app.use(express.json());
   app.use("/api", router);
-  await new Promise<void>((resolve) => { server = app.listen(0, "127.0.0.1", resolve); });
+  await new Promise<void>((resolve, reject) => { server = app.listen(0, "127.0.0.1", (error) => (error ? reject(error) : resolve())); });
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("No test server port");
   baseUrl = `http://127.0.0.1:${address.port}`;
@@ -271,6 +271,36 @@ describe("Supabase shared comment routes", () => {
       { column: "created_at", ascending: false },
       { column: "id", ascending: false },
     ]);
+  });
+
+  it("sends the parent of a reply that falls outside the page", async () => {
+    const reply = { ...row, id: "reply-1", parent_id: "old-comment", created_at: "2026-12-05T08:00:00.000Z" };
+    const parent = { ...row, id: "old-comment", created_at: "2026-11-01T08:00:00.000Z" };
+    state.get.mockImplementation(async (table: string, query: { filters?: { id?: string } } = {}) => {
+      if (table === "comments") return query.filters?.id ? [parent] : [reply];
+      return [];
+    });
+
+    const response = await fetch(`${baseUrl}/api/posts/post-1/comments`);
+    const body = await response.json();
+    expect(body.comments.map((comment: { id: string }) => comment.id)).toEqual(["reply-1", "old-comment"]);
+  });
+
+  it("refuses a reply when the parent comment is not available to the writer", async () => {
+    state.rpc.mockImplementation(async (name: string) => {
+      if (name === "authorize_post_access_v1") {
+        return { authorized: true, postId: "post-1", authorId: mappedUser, visibility: "public", communityId: null };
+      }
+      return { authorized: false };
+    });
+
+    const response = await fetch(`${baseUrl}/api/posts/post-1/comments`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: "comment-2", parentId: "comment-1", content: "A reply" }),
+    });
+    expect(response.status).toBe(404);
+    expect(state.rpc).not.toHaveBeenCalledWith("create_post_comment_idempotent", expect.anything());
   });
 
   it("uses the supplied cursor as a stable timestamp-and-ID keyset filter", async () => {
@@ -585,7 +615,7 @@ describe("Supabase shared comment routes", () => {
       expect(response.status).toBe(status);
       const body = await response.json();
       expect(body).toMatchObject({ code: responseCode });
-      if (code === "23514") {
+      if (code === "P1001") {
         expect(body.error).toBe("Remove your current comment vote before changing direction.");
       }
       expect(JSON.stringify(body)).not.toContain("private database detail");

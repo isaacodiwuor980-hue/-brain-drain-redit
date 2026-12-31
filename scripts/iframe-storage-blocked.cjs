@@ -17,16 +17,15 @@ const HOST_URL = 'http://localhost:9999/host.html';
       if (window.top === window.self) return; // top-level: keep storage
     } catch { /* cross-origin access to top throws → we ARE an iframe */ }
     const thrower = () => { throw new DOMException('Access to storage is not allowed from this context (simulated ITP)', 'SecurityError'); };
-    Object.defineProperty(window, 'indexedDB', { get() { thrower(); }, configurable: true });
-    const lsDesc = Object.getOwnPropertyDescriptor(window, 'localStorage');
-    Object.defineProperty(window, 'localStorage', { get() { thrower(); }, configurable: true });
+    Object.defineProperty(window, 'indexedDB', { get() { return thrower(); }, configurable: true });
+    Object.defineProperty(window, 'localStorage', { get() { return thrower(); }, configurable: true });
   });
 
   const feedResponses = [];
   page.on('response', async (res) => {
     if (res.url().includes('/api/feed')) {
       let body = null;
-      try { body = await res.json(); } catch {}
+      try { body = await res.json(); } catch { /* ignore non-json */ }
       feedResponses.push({ status: res.status(), posts: body && body.posts ? body.posts.length : 'non-json' });
     }
   });

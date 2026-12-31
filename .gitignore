@@ -10,8 +10,10 @@ node_modules/
 # Build output
 build/
 dist/
+dist-netlify/
 *.tsbuildinfo
 .vite/
+__pycache__/
 
 # Runtime data
 data/analytics-events*.jsonl
@@ -23,6 +25,7 @@ data/analytics-events*.jsonl
 
 # Logs & OS junk
 *.log
+logs/
 .DS_Store
 Thumbs.db
 *.swp
@@ -40,3 +43,5 @@ playwright-report/
 
 # User-pasted artifacts must never be committed (H-1).
 upload/
+
+playwright-report/

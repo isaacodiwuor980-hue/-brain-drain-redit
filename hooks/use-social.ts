@@ -35,6 +35,7 @@ import {
   isExplicitlyPublicCachedPost,
   isOwnedLocalPost,
 } from "../lib/local-record-policy";
+import { LOCAL_POSTS_CHANGED_EVENT } from "./use-my-posts";
 import type { FeedCursor } from "../lib/feed-cursor";
 
 /** Posts fetched per page. Matches the server max (feed.ts limit.max = 50). */
@@ -88,15 +89,47 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
   useEffect(() => {
     ownerIdRef.current = ownerId;
   }, [ownerId]);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onLocalPostsChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ ownerId?: string; postId?: string }>).detail;
+      if (detail?.ownerId && ownerId && detail.ownerId !== ownerId) return;
+      const targetKey = ownerId ?? "signed-out";
+      if (detail?.postId) {
+        const queries = queryClient.getQueriesData<InfiniteData<FeedPage>>({ queryKey: ["posts", targetKey] });
+        for (const [key] of queries) {
+          queryClient.setQueryData<InfiniteData<FeedPage>>(key, (old) => {
+            if (!old || !Array.isArray(old.pages)) return old;
+            return {
+              ...old,
+              pages: old.pages.map((page) => ({
+                ...page,
+                posts: page.posts.filter((p) => p.id !== detail.postId),
+              })),
+            };
+          });
+        }
+      }
+      void queryClient.invalidateQueries({ queryKey: ["posts", targetKey] });
+    };
+    window.addEventListener(LOCAL_POSTS_CHANGED_EVENT, onLocalPostsChanged);
+    return () => window.removeEventListener(LOCAL_POSTS_CHANGED_EVENT, onLocalPostsChanged);
+  }, [ownerId, queryClient]);
   const onlineStatus = useOnlineStatus();
   const { toast } = useToast();
 
   // Tracks whether the LAST cloud fetch failed with a non-auth error.
   // React Query's isError stays false because the query returns an empty page
   // on failure, so we surface the failure via
-  // this ref + state pair instead. Reset to false on every new fetch.
+  // this ref + key-scoped state pair instead. Switching feed mode, topic, or
+  // account clears stale failure state automatically.
+  const feedKey = `${ownerId ?? "signed-out"}:${mode}:${topicId ?? ""}`;
   const feedFailedRef = useRef(false);
-  const [feedFailed, setFeedFailed] = useState(false);
+  const [feedFailure, setFeedFailure] = useState<{ key: string; failed: boolean }>({
+    key: feedKey,
+    failed: false,
+  });
+  const feedFailed = feedFailure.key === feedKey && feedFailure.failed;
 
   const query = useInfiniteQuery<FeedPage>({
     queryKey: ["posts", ownerId ?? "signed-out", mode, topicId, "cursor-v1"],
@@ -110,6 +143,8 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
       // device-only. Never surface unowned legacy rows or another account's
       // cached data, and never pretend a local draft is a shared feed result.
       if (!env.apiEnabled || !env.features.sharedPosts) {
+        feedFailedRef.current = false;
+        setFeedFailure({ key: feedKey, failed: false });
         if (mode === "following" || !ownerId) {
           return { posts: [], hasMore: false, ranking: "chronological" as const };
         }
@@ -160,7 +195,7 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
           signal,
         });
         // Cloud fetch succeeded — clear any previously-surfaced failure.
-        setFeedFailed(false);
+        setFeedFailure({ key: feedKey, failed: false });
         // Do not rewrite the unscoped device cache from a feed read. It may
         // contain another account's draft or fields with uncertain provenance.
         if (mode === "following") {
@@ -176,8 +211,10 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
         // Preserve them on device but do not render them as feed results.
         if (shouldSurfaceFeedError(error)) {
           feedFailedRef.current = true;
-          setFeedFailed(true);
+          setFeedFailure({ key: feedKey, failed: true });
           console.warn("[feed] Cloud fetch failed; unverified cached posts are hidden.");
+        } else {
+          setFeedFailure({ key: feedKey, failed: false });
         }
         // B3: Following failures (including the signed-out empty page) stay
         // empty — never fall back to the For-You universe under this tab.
@@ -260,13 +297,18 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
         return { status: "saved-locally", postId: post.id, reason: "shared-posts-disabled", reviewQueued };
       }
 
+      // A plain text post into a shared Circle is something the server can
+      // store: it sends circleId and the database checks membership.
+      const sharedCirclePost =
+        env.features.sharedCommunities && post.audience === "circle" && Boolean(post.communityId);
+
       // Never silently drop fields that the current server contract cannot
       // represent. Extend the API and database contract before enabling these.
       if ((post.mediaUrls?.length ?? 0) > 0 || post.postType === "note" ||
           post.postType === "answer" || (post.noteAttachments?.length ?? 0) > 0 ||
           post.depositType || post.depositFields || post.provenance || post.title ||
           post.questionDetails || post.answeredPostId || post.answeredQuestionTitle ||
-          post.answeredQuestionAuthor || post.communityId || post.communityName ||
+          post.answeredQuestionAuthor || (!sharedCirclePost && (post.communityId || post.communityName)) ||
           post.roomId || post.event?.communityId || post.event?.communityName ||
           (post.editPolicy && post.editPolicy !== "me-only")) {
         const reviewQueued = holdPostForReview(session.uid);
@@ -336,7 +378,11 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
       // Refresh only this account's feed. Local drafts and confirmed
       // publications may reconcile their owner-scoped query; unverified
       // cached posts must never become visible through a broad refresh.
-      if (outcome.status === "published" || localFeedOnly) {
+      if (
+        outcome.status === "published" ||
+        localFeedOnly ||
+        (outcome.status === "saved-locally" && outcome.reason === "guest-session")
+      ) {
         void queryClient.invalidateQueries({ queryKey: ["posts", ownerId ?? "signed-out"] });
       }
     },

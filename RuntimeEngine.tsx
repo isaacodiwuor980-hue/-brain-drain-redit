@@ -191,11 +191,13 @@ export function RuntimeEngine({ brain, isOpen, snapshot, onClose }: RuntimeEngin
       if (
         target instanceof HTMLInputElement ||
         target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
         target?.isContentEditable
       ) {
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (typeof e.key !== "string" || !e.key) return;
       const key = e.key.toLowerCase();
       if (key === "1") return changeMode("focus");
       if (key === "2") return changeMode("tree");
@@ -405,7 +407,9 @@ export function RuntimeEngine({ brain, isOpen, snapshot, onClose }: RuntimeEngin
                                 });
                                 void trackEvent("puzzle_score_shared", { channel: "native_share", brainId: brain.id });
                                 return;
-                              } catch {}
+                              } catch (err) {
+                                if ((err as { name?: string } | null)?.name === "AbortError") return;
+                              }
                             }
                             window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(window.location.origin)}`, "_blank", "noopener,noreferrer");
                           }}

@@ -13,4 +13,6 @@ export const CIRCLE_RELEASE_GATES = Object.freeze({
   moderationQueue: false,
   communityContent: false,
   chatSearchBadges: false,
+  polls: false,
+  subCircles: false,
 });

@@ -2,7 +2,6 @@
 // Simulates the real z.ai preview environment (chat.z.ai iframes preview-*.space-z.ai).
 const { chromium } = require('/home/z/.npm-global/lib/node_modules/playwright');
 
-const PREVIEW_URL = 'https://preview-chat-65819b41-e637-414a-bd70-012df0f4941f.space-z.ai/';
 const HOST_URL = 'http://localhost:9999/host.html';
 
 (async () => {

@@ -34,8 +34,8 @@ const nodeSnapshot = (brainId: string, id = "node-root") => ({
   question_text: "Does the evidence support this?",
   result_text: "",
   next_steps: "Review the linked sources",
-  if_true_node_id: null,
-  if_false_node_id: null,
+  if_true_node_id: null as string | null,
+  if_false_node_id: null as string | null,
   attachments: [],
   position: { x: 120, y: 80 },
   branch_id: "main",
@@ -192,8 +192,8 @@ describe("owner-scoped Brain snapshot CAS v1 (synthetic PostgreSQL)", () => {
     await expect(save(alice, 0, op(2), brainSnapshot("brain-1", "Changed"), nodes))
       .rejects.toMatchObject({ code: "22023" });
 
-    expect((await db.query("SELECT count(*)::int AS count FROM public.brain_sync_receipts")).rows[0].count).toBe(1);
-    expect((await db.query("SELECT title FROM public.brains WHERE id='brain-1'")).rows[0].title).toBe("Brain");
+    expect((await db.query<{ count: number }>("SELECT count(*)::int AS count FROM public.brain_sync_receipts")).rows[0].count).toBe(1);
+    expect((await db.query<{ title: string }>("SELECT title FROM public.brains WHERE id='brain-1'")).rows[0].title).toBe("Brain");
   });
 
   it("rejects stale revisions without changing the committed Brain", async () => {
@@ -204,8 +204,8 @@ describe("owner-scoped Brain snapshot CAS v1 (synthetic PostgreSQL)", () => {
       .rejects.toMatchObject({ code: "40001" });
 
     expect((await revision(alice, "brain-1")).rows[0].result.revision).toBe(2);
-    expect((await db.query("SELECT title FROM public.brains WHERE id='brain-1'")).rows[0].title).toBe("Revision two");
-    expect((await db.query("SELECT count(*)::int AS count FROM public.brain_nodes WHERE brain_id='brain-1'")).rows[0].count).toBe(1);
+    expect((await db.query<{ title: string }>("SELECT title FROM public.brains WHERE id='brain-1'")).rows[0].title).toBe("Revision two");
+    expect((await db.query<{ count: number }>("SELECT count(*)::int AS count FROM public.brain_nodes WHERE brain_id='brain-1'")).rows[0].count).toBe(1);
   });
 
   it("prevents another account from updating or learning the private Brain revision", async () => {
@@ -239,7 +239,7 @@ describe("owner-scoped Brain snapshot CAS v1 (synthetic PostgreSQL)", () => {
     const node = { ...nodeSnapshot("brain-1"), attachments: [{ type: "pdf", name: "private.pdf", data: "data:application/pdf;base64,AA==", size: 1 }] };
     await expect(save(alice, 0, op(12), brainSnapshot("brain-1"), [node]))
       .rejects.toMatchObject({ code: "55000" });
-    expect((await db.query("SELECT count(*)::int AS count FROM public.brains")).rows[0].count).toBe(0);
+    expect((await db.query<{ count: number }>("SELECT count(*)::int AS count FROM public.brains")).rows[0].count).toBe(0);
   });
 
   it("backfills existing owner revisions without mutating Brain content", async () => {

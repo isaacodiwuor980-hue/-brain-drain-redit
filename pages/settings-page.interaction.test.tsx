@@ -36,8 +36,6 @@ vi.mock("@/lib/local-analytics-control", () => ({
 vi.mock("@/lib/data-maintenance", () => ({ refreshLocalData: vi.fn(async () => ({})) }));
 vi.mock("@/lib/local-data-export", () => ({ collectLocalExport: vi.fn(async () => ({})) }));
 vi.mock("@/feed/PeopleYouMayKnow", () => ({ PeopleYouMayKnow: () => null }));
-vi.mock("@/feed/FindFriendsFromContacts", () => ({ FindFriendsFromContacts: () => null }));
-vi.mock("@/feed/FindFriendsFromGmail", () => ({ FindFriendsFromGmail: () => null }));
 vi.mock("@/feed/FollowingList", () => ({ FollowingList: () => null }));
 vi.mock("@/components/ui/display-preferences-card", () => ({ DisplayPreferencesCard: () => null }));
 vi.mock("@/components/ui/admin-gate-dialog", () => ({ AdminGateDialog: () => null }));
@@ -84,7 +82,11 @@ describe("SettingsPage navigation", () => {
     act(() => privacyNavBtn.click());
     expect(container.textContent).toContain("Push Notifications");
 
-    act(() => advancedNavBtn.click());
+    await act(async () => {
+      advancedNavBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
     expect(container.textContent).toContain("Export selected local data");
   });
 });

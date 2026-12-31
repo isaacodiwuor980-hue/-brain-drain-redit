@@ -12,8 +12,8 @@ describe("Expert Phases 4–7 contracts", () => {
     });
 
     const stubTurn = await blocked.nextTurn({
-      transcript: [{ id: "s1", speaker: "Expert", text: "Email me at alice@example.com or +254700111222" }],
-      gaps: [{ level: "error", message: "Missing evidence", question: "Add evidence for claim 1?" }],
+      transcript: [{ id: "s1", speaker: "expert", text: "Email me at alice@example.com or +254700111222" }],
+      gaps: [{ code: "dead-end", level: "error", question: "Add evidence for claim 1?" }],
     });
     expect(stubTurn).toEqual({ kind: "ask", question: "Add evidence for claim 1?" });
     expect(completeTurn).not.toHaveBeenCalled();
@@ -27,7 +27,7 @@ describe("Expert Phases 4–7 contracts", () => {
       transport: { modelId: "local-qwen", completeTurn },
     });
     const liveTurn = await consented.nextTurn({
-      transcript: [{ id: "s1", speaker: "Expert", text: "Contact alice@example.com for details" }],
+      transcript: [{ id: "s1", speaker: "expert", text: "Contact alice@example.com for details" }],
       gaps: [],
     });
     expect(liveTurn).toEqual({ kind: "ask", question: "What benchmark supports step two?" });
@@ -42,7 +42,7 @@ describe("Expert Phases 4–7 contracts", () => {
     });
     const fallbackTurn = await failingTransport.nextTurn({
       transcript: [],
-      gaps: [{ level: "warning", message: "Needs root", question: "What is the root summary?" }],
+      gaps: [{ code: "no-root", level: "warning", question: "What is the root summary?" }],
     });
     expect(fallbackTurn).toEqual({ kind: "ask", question: "What is the root summary?" });
   });

@@ -7,7 +7,6 @@
  */
 
 import { execSync } from "node:child_process";
-import { writeFileSync, readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 
 const BASE = process.env.BASE_URL || "http://localhost:3000";
@@ -65,20 +64,18 @@ console.log("\n=== Phase 1: Visit every page, capture console/page errors ===");
 const pages = [
   { name: "Home", url: "/" },
   { name: "Search", url: "/search" },
-  { name: "Brains", url: "/brains" },
-  { name: "Pathways", url: "/pathways" },
-  { name: "Topics", url: "/topics" },
+  { name: "Library", url: "/library" },
+  { name: "Saved", url: "/saved" },
   { name: "Community", url: "/community" },
   { name: "Messages", url: "/messages" },
   { name: "Notifications", url: "/notifications" },
   { name: "Profile", url: "/profile" },
   { name: "Settings", url: "/settings" },
   { name: "Missions", url: "/missions" },
-  { name: "Leaderboard", url: "/leaderboard" },
   { name: "Personality Test", url: "/personality-test" },
   { name: "Onboarding", url: "/onboarding" },
-  { name: "Privacy Policy", url: "/privacy-policy" },
-  { name: "Terms of Service", url: "/terms-of-service" },
+  { name: "Privacy Policy", url: "/privacy-policy", expectedTitle: "Privacy Policy" },
+  { name: "Terms of Service", url: "/terms-of-service", expectedTitle: "Terms of Service" },
   { name: "404 page", url: "/this-route-does-not-exist-test" },
 ];
 
@@ -110,6 +107,9 @@ for (const p of pages) {
   if (realErrors.length > 0) {
     bugs.push({ page: p.name, kind: "PAGE_ERROR", detail: realErrors.join("; ").slice(0, 300) });
     line("FAIL", `${p.name} (${p.url}) — ${realErrors.length} error(s): ${realErrors[0].slice(0, 150)}`);
+  } else if (p.expectedTitle && !title.includes(p.expectedTitle)) {
+    bugs.push({ page: p.name, kind: "TITLE_MISMATCH", detail: `expected "${p.expectedTitle}", got "${title}"` });
+    line("FAIL", `${p.name} (${p.url}) — unexpected title "${title}"`);
   } else if (elementCount < 3) {
     bugs.push({ page: p.name, kind: "BLANK_PAGE", detail: `only ${elementCount} elements` });
     line("FAIL", `${p.name} (${p.url}) — BLANK PAGE (only ${elementCount} elements)`);
@@ -158,7 +158,7 @@ ab("wait 500 2>&1 >/dev/null");
 const snap1 = snapshot();
 if (snap1.includes("Create a new post")) {
   // Find the "Create a new post" generic element
-  const match = snap1.match(/generic "Create a new post"[^\[]*\[ref=(e\d+)\]/);
+  const match = snap1.match(/generic "Create a new post"[^[]*\[ref=(e\d+)\]/);
   if (match) {
     ab(`click @${match[1]} 2>&1 >/dev/null`);
     ab("wait 1000 2>&1 >/dev/null");
@@ -214,28 +214,28 @@ if (setRealErrs.length === 0 && (setSnap.includes("Settings") || setSnap.include
 }
 ab(`screenshot ${SCREENSHOT_DIR}/settings.png 2>&1 >/dev/null`);
 
-// Test: open Brains page + try to create a brain
-ab(`open ${BASE}/brains 2>&1 >/dev/null`);
+// Test: open Library page
+ab(`open ${BASE}/library 2>&1 >/dev/null`);
 ab("wait --load networkidle 2>&1 >/dev/null");
 ab("wait 1500 2>&1 >/dev/null");
 clearLogs();
-const brainsSnap = snapshot();
-const brainsErrs = getErrors();
-const brainsRealErrs = brainsErrs.split("\n").filter(l => l.trim() && !l.includes("ServiceWorker") && !l.startsWith("[agent-browser]"));
-if (brainsRealErrs.length === 0) {
-  line("PASS", "Brains page loads without errors");
+snapshot();
+const libraryErrs = getErrors();
+const libraryRealErrs = libraryErrs.split("\n").filter(l => l.trim() && !l.includes("ServiceWorker") && !l.startsWith("[agent-browser]"));
+if (libraryRealErrs.length === 0) {
+  line("PASS", "Library page loads without errors");
 } else {
-  bugs.push({ page: "Brains", kind: "PAGE_ERROR", detail: brainsRealErrs.join(";").slice(0,300) });
-  line("FAIL", `Brains page has errors: ${brainsRealErrs[0].slice(0, 150)}`);
+  bugs.push({ page: "Library", kind: "PAGE_ERROR", detail: libraryRealErrs.join(";").slice(0,300) });
+  line("FAIL", `Library page has errors: ${libraryRealErrs[0].slice(0, 150)}`);
 }
-ab(`screenshot ${SCREENSHOT_DIR}/brains.png 2>&1 >/dev/null`);
+ab(`screenshot ${SCREENSHOT_DIR}/library.png 2>&1 >/dev/null`);
 
 // Test: open Community page
 ab(`open ${BASE}/community 2>&1 >/dev/null`);
 ab("wait --load networkidle 2>&1 >/dev/null");
 ab("wait 1500 2>&1 >/dev/null");
 clearLogs();
-const commSnap = snapshot();
+snapshot();
 const commErrs = getErrors();
 const commRealErrs = commErrs.split("\n").filter(l => l.trim() && !l.includes("ServiceWorker") && !l.startsWith("[agent-browser]"));
 if (commRealErrs.length === 0) {
@@ -246,38 +246,20 @@ if (commRealErrs.length === 0) {
 }
 ab(`screenshot ${SCREENSHOT_DIR}/community.png 2>&1 >/dev/null`);
 
-// Test: open Topics page
-ab(`open ${BASE}/topics 2>&1 >/dev/null`);
+// Test: open Saved page
+ab(`open ${BASE}/saved 2>&1 >/dev/null`);
 ab("wait --load networkidle 2>&1 >/dev/null");
 ab("wait 1500 2>&1 >/dev/null");
 clearLogs();
-const topicsSnap = snapshot();
-const topicsErrs = getErrors();
-const topicsRealErrs = topicsErrs.split("\n").filter(l => l.trim() && !l.includes("ServiceWorker") && !l.startsWith("[agent-browser]"));
-if (topicsRealErrs.length === 0 && topicsSnap.length > 200) {
-  line("PASS", "Topics page loads without errors");
-} else if (topicsRealErrs.length > 0) {
-  bugs.push({ page: "Topics", kind: "PAGE_ERROR", detail: topicsRealErrs.join(";").slice(0,300) });
-  line("FAIL", `Topics page has errors: ${topicsRealErrs[0].slice(0, 150)}`);
+const savedErrs = getErrors();
+const savedRealErrs = savedErrs.split("\n").filter(l => l.trim() && !l.includes("ServiceWorker") && !l.startsWith("[agent-browser]"));
+if (savedRealErrs.length === 0) {
+  line("PASS", "Saved page loads without errors");
 } else {
-  line("WARN", `Topics page — short snapshot (${topicsSnap.length} chars)`);
+  bugs.push({ page: "Saved", kind: "PAGE_ERROR", detail: savedRealErrs.join(";").slice(0,300) });
+  line("FAIL", `Saved page has errors: ${savedRealErrs[0].slice(0, 150)}`);
 }
-ab(`screenshot ${SCREENSHOT_DIR}/topics.png 2>&1 >/dev/null`);
-
-// Test: open Pathways page
-ab(`open ${BASE}/pathways 2>&1 >/dev/null`);
-ab("wait --load networkidle 2>&1 >/dev/null");
-ab("wait 1500 2>&1 >/dev/null");
-clearLogs();
-const pathErrs = getErrors();
-const pathRealErrs = pathErrs.split("\n").filter(l => l.trim() && !l.includes("ServiceWorker") && !l.startsWith("[agent-browser]"));
-if (pathRealErrs.length === 0) {
-  line("PASS", "Pathways page loads without errors");
-} else {
-  bugs.push({ page: "Pathways", kind: "PAGE_ERROR", detail: pathRealErrs.join(";").slice(0,300) });
-  line("FAIL", `Pathways page has errors: ${pathRealErrs[0].slice(0, 150)}`);
-}
-ab(`screenshot ${SCREENSHOT_DIR}/pathways.png 2>&1 >/dev/null`);
+ab(`screenshot ${SCREENSHOT_DIR}/saved.png 2>&1 >/dev/null`);
 
 // Test: open Messages page
 ab(`open ${BASE}/messages 2>&1 >/dev/null`);
@@ -338,21 +320,6 @@ if (missRealErrs.length === 0) {
   line("FAIL", `Missions page has errors: ${missRealErrs[0].slice(0, 150)}`);
 }
 ab(`screenshot ${SCREENSHOT_DIR}/missions.png 2>&1 >/dev/null`);
-
-// Test: open Leaderboard page
-ab(`open ${BASE}/leaderboard 2>&1 >/dev/null`);
-ab("wait --load networkidle 2>&1 >/dev/null");
-ab("wait 1500 2>&1 >/dev/null");
-clearLogs();
-const leadErrs = getErrors();
-const leadRealErrs = leadErrs.split("\n").filter(l => l.trim() && !l.includes("ServiceWorker") && !l.startsWith("[agent-browser]"));
-if (leadRealErrs.length === 0) {
-  line("PASS", "Leaderboard page loads without errors");
-} else {
-  bugs.push({ page: "Leaderboard", kind: "PAGE_ERROR", detail: leadRealErrs.join(";").slice(0,300) });
-  line("FAIL", `Leaderboard page has errors: ${leadRealErrs[0].slice(0, 150)}`);
-}
-ab(`screenshot ${SCREENSHOT_DIR}/leaderboard.png 2>&1 >/dev/null`);
 
 // ============================================================
 // PHASE 3: Theme toggle + dark mode

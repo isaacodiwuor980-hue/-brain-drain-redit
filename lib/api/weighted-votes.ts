@@ -103,3 +103,13 @@ export async function setWeightedVote(
   assertOperation(response, postId);
   return response;
 }
+
+/** Repost or undo. `changed` is false when it was already in that state. */
+export async function setRepost(postId: string, on: boolean, authToken: string): Promise<{ reposted: boolean; changed: boolean }> {
+  const response = await api.request<{ reposted: boolean; changed: boolean }>(
+    `/api/posts/${encodeURIComponent(postId)}/repost`,
+    { method: "POST", headers: authHeaders(authToken), json: { on } },
+  );
+  if (typeof response?.reposted !== "boolean") throw new Error("Repost could not be confirmed.");
+  return response;
+}

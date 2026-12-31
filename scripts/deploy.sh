@@ -20,10 +20,15 @@
 # this script.
 
 set -euo pipefail
-cd /home/z/my-project/BRAIN-DRAIN-latest-
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+cd "$REPO_ROOT"
 
-LOG=/tmp/bd-server.log
-HEALTH_URL=http://localhost:3000/api/healthz
+PORT="${PORT:-3000}"
+LOG_DIR="${LOG_DIR:-$REPO_ROOT/logs}"
+mkdir -p "$LOG_DIR" 2>/dev/null || true
+LOG="${LOG:-$LOG_DIR/bd-server.log}"
+HEALTH_URL="${HEALTH_URL:-http://localhost:${PORT}/api/healthz}"
 
 echo "▶ Building…"
 if ! npm run build 2>&1 | tail -15; then
@@ -52,7 +57,7 @@ for i in $(seq 1 20); do
   sleep 1
 done
 
-echo "✗ Server did not become healthy within 20s — check /tmp/bd-server.log"
+echo "✗ Server did not become healthy within 20s — check $LOG"
 echo "  (the wrapper is still running and crash-looping; fix the build and re-run)"
 tail -10 "$LOG" 2>/dev/null || true
 exit 1

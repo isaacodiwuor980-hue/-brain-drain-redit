@@ -114,14 +114,16 @@ export function PathwaysTab() {
                     <p className="text-sm text-muted-foreground text-center p-2">No brains in your library.</p>
                   ) : (
                     brains.map(b => (
-                      <div 
-                        key={b.id} 
-                        className={`flex items-center gap-2 p-2 rounded cursor-pointer text-sm ${selectedBrains.includes(b.id) ? 'bg-primary/10 border-primary/30 border' : 'hover:bg-muted border border-transparent'}`}
+                      <button
+                        key={b.id}
+                        type="button"
+                        aria-pressed={selectedBrains.includes(b.id)}
+                        className={`flex w-full items-center gap-2 p-2 rounded cursor-pointer text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selectedBrains.includes(b.id) ? 'bg-primary/10 border-primary/30 border' : 'hover:bg-muted border border-transparent'}`}
                         onClick={() => toggleBrain(b.id)}
                       >
-                        <BookOpen className="w-4 h-4 text-muted-foreground" />
+                        <BookOpen className="w-4 h-4 text-muted-foreground shrink-0" />
                         <span className="flex-1 truncate">{b.title}</span>
-                      </div>
+                      </button>
                     ))
                   )}
                 </div>

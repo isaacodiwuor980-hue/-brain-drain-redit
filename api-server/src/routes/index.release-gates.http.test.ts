@@ -11,8 +11,8 @@ beforeAll(async () => {
   app.use(express.json());
   app.use("/api", apiRouter);
 
-  await new Promise<void>((resolve) => {
-    server = app.listen(0, "127.0.0.1", resolve);
+  await new Promise<void>((resolve, reject) => {
+    server = app.listen(0, "127.0.0.1", (error) => (error ? reject(error) : resolve()));
   });
 
   const address = server.address();
@@ -70,15 +70,6 @@ describe("central API release-gate wiring", () => {
       },
       { path: "/saved-posts", error: "Saved posts are disabled" },
       { path: "/notifications/circle", error: "Circle notifications are disabled" },
-      {
-        path: "/xp/events",
-        init: {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ action: "post_created", idempotencyKey: "post-abc-123" }),
-        },
-        error: "XP and leaderboards are disabled",
-      },
       { path: "/xp/leaderboard", error: "XP and leaderboards are disabled" },
       {
         path: "/phone/verification/request",

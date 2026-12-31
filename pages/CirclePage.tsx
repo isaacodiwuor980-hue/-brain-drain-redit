@@ -1,12 +1,14 @@
-import { useEffect, useState } from "react";
-import { Link, useParams } from "wouter";
+import { Suspense, lazy, useEffect, useState } from "react";
+import { Link, useLocation, useParams } from "wouter";
 import {
   Activity,
   ArrowLeft,
   BookOpen,
+  BrainCircuit,
   FolderX,
   Info,
   MessageCircle,
+  Plus,
   Shield,
   Stethoscope,
   Gamepad2,
@@ -22,6 +24,9 @@ import { useCommunities } from "@/hooks/use-communities";
 import { ROOM_LIBRARY_ENABLED, useCheckins, useRoomLibrary } from "@/hooks/use-circle-data";
 import { useToast } from "@/hooks/use-toast";
 import { PostCard } from "@/components/feed/PostCard";
+import { CircleComposer } from "@/components/community/CircleComposer";
+import { CirclePollsPanel } from "@/components/community/CirclePollsPanel";
+import { useCirclePosts } from "@/hooks/use-circle-posts";
 import { CircleMemberList } from "@/components/community/CircleMemberList";
 import { CircleOverflowMenu } from "@/components/community/CircleOverflowMenu";
 import { CircleRootAdmin } from "@/components/community/CircleRootAdmin";
@@ -32,6 +37,7 @@ import {
   CircleRulesPanel,
 } from "@/components/community/CircleParityPanels";
 import { env } from "@/lib/env";
+import { safeCssImageUrl } from "@/lib/safe-href";
 import { MembershipButton } from "@/components/community/MembershipButton";
 import type { SharedCircleMember, SharedCircleInvitationPreview } from "@/lib/api/communities";
 import { privacyExplanation, rolePresentation } from "@/lib/circle-admin";
@@ -47,8 +53,23 @@ import {
   type CirclePageTabId,
 } from "@/lib/circle-page";
 import { getRoomRole } from "@/lib/room-logic";
-import { displayNameOr, userIdOr } from "@/lib/user-data";
+import { displayNameOr, isGuestUser, userIdOr } from "@/lib/user-data";
 import type { Post } from "@/lib/types";
+import type { PostPublicationOutcome } from "@/lib/post-publication";
+import { idb } from "@/lib/db";
+import { LOCAL_POSTS_CHANGED_EVENT } from "@/hooks/use-my-posts";
+import {
+  extractCircleKnowledgeTags,
+  useKnowledgeCatalogue,
+} from "@/hooks/use-knowledge-catalogue";
+
+const PostCreator = lazy(() =>
+  import("@/components/feed/PostCreator").then((m) => ({ default: m.PostCreator })),
+);
+
+function currentTimestampMs(): number {
+  return Date.now();
+}
 
 /**
  * The Circle page — the group-style home for one Circle.
@@ -88,13 +109,26 @@ export default function CirclePage() {
   // Keying the view on the id remounts it when the reader moves between Circles,
   // so a tab, draft, member list or error from the previous Circle can never be
   // shown against the new one.
-  const inviteToken = typeof window !== "undefined"
-    ? new URLSearchParams(window.location.hash.slice(1)).get("invite")
-    : null;
-  return <CircleView key={circleId || "none"} circleId={circleId} inviteToken={inviteToken} />;
+  return <CircleView key={circleId || "none"} circleId={circleId} />;
 }
 
-function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: string | null }) {
+function CircleView({ circleId }: { circleId: string }) {
+  // Capture the #invite= bearer token in CircleView state before stripping it
+  // from window.location.hash via replaceState — otherwise re-renders lose it.
+  const [inviteToken, setInviteToken] = useState<string | null>(() =>
+    typeof window !== "undefined"
+      ? new URLSearchParams(window.location.hash.slice(1)).get("invite")
+      : null,
+  );
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onHashChange = () => {
+      const next = new URLSearchParams(window.location.hash.slice(1)).get("invite");
+      if (next) setInviteToken(next);
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
   const {
     communities,
     isLoading,
@@ -114,13 +148,17 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
     transferStewardship,
   } = useCommunities();
   const { checkins, addCheckin } = useCheckins();
+  const { posts: circlePosts, replyCounts, sharedFailed } = useCirclePosts(circleId);
   const { user } = useAuth();
   const { toast } = useToast();
+  const [, setLocation] = useLocation();
 
   const community = communities.find((c) => c.id === circleId);
   const { entries: libraryEntries, addLibraryEntry } = useRoomLibrary(community?.id);
+  const { brainsForKeywords, refreshCatalogue } = useKnowledgeCatalogue(communities);
 
   const [activeTab, setActiveTab] = useState<CirclePageTabId>("discussion");
+  const [isComposerOpen, setIsComposerOpen] = useState(false);
   const [moodScore, setMoodScore] = useState(0);
   const [checkinMessage, setCheckinMessage] = useState("");
   const [circleMembers, setCircleMembers] = useState<SharedCircleMember[]>([]);
@@ -398,6 +436,56 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
   const remaining = Math.max(community.memberCount - peoplePreview.length, 0);
   const aboutRows = circleAboutRows(community);
   const filesGap = circleFilesUnavailable();
+  const circleKeywords = [community.name, ...extractCircleKnowledgeTags(community)];
+  const relatedBrains = brainsForKeywords(circleKeywords);
+  const discussionActivity: Post[] = [
+    ...circlePosts,
+    ...circleCheckins.map((checkin) => {
+      const mood =
+        moodEmojis.find((option) => option.score === checkin.moodScore)?.emoji ?? "😐";
+      return {
+        id: `checkin-${checkin.id}`,
+        userId: checkin.userId,
+        topicId: checkin.circleId || "community",
+        content: `${mood} ${checkin.message || "Checked in"}`,
+        postType: "post",
+        localOnly: true,
+        reactions: { repost: 0 },
+        commentCount: checkin.replies?.length || 0,
+        repostCount: 0,
+        createdAt: checkin.createdAt,
+        authorName: checkin.userId === currentUserId ? currentDisplayName : checkin.userId,
+        communityId: checkin.circleId,
+        communityName: community.name,
+      } satisfies Post;
+    }),
+  ].sort((a, b) => b.createdAt - a.createdAt);
+
+  const handleSaveCirclePost = async (post: Post): Promise<PostPublicationOutcome> => {
+    const record: Post = {
+      ...post,
+      id: post.id || crypto.randomUUID(),
+      userId: currentUserId,
+      localOwnerId: currentUserId,
+      localOnly: true,
+      communityId: post.communityId || community.id,
+      communityName: post.communityName || community.name,
+      createdAt: post.createdAt || currentTimestampMs(),
+    };
+    await idb.putStrict("posts", record);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent(LOCAL_POSTS_CHANGED_EVENT, { detail: { ownerId: currentUserId } }),
+      );
+    }
+    refreshCatalogue();
+    return {
+      status: "saved-locally",
+      postId: record.id,
+      reason: isGuestUser(user) ? "guest-session" : "local-only-build",
+      reviewQueued: false,
+    };
+  };
 
   return (
     <div className="mx-auto max-w-5xl pb-16">
@@ -436,11 +524,10 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
       <div className="relative mt-4">
         <div
           className="h-40 w-full bg-gradient-to-r from-primary/25 via-primary/10 to-transparent bg-cover bg-center md:h-56"
-          style={
-            community.coverImage || community.image
-              ? { backgroundImage: `url(${community.coverImage ?? community.image})` }
-              : undefined
-          }
+          style={(() => {
+            const safeCoverUrl = safeCssImageUrl(community.coverImage || community.image);
+            return safeCoverUrl ? { backgroundImage: `url("${safeCoverUrl}")` } : undefined;
+          })()}
           aria-hidden="true"
         />
         <div className="space-y-3 px-6 pt-0 md:px-10">
@@ -567,7 +654,7 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
         })}
       </div>
 
-      <div className="grid gap-6 px-6 py-6 md:grid-cols-[minmax(0,1fr)_280px] md:px-10">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 px-6 py-6 md:grid-cols-[minmax(0,1fr)_280px] md:px-10">
         <div
           className="space-y-6"
           role="tabpanel"
@@ -577,8 +664,23 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
         >
           {activeTab === "discussion" && (
             <div className="space-y-6">
+              {isShared && canParticipate && (
+                <CirclePollsPanel circleId={community.id} ownerId={currentUserId} />
+              )}
               {canParticipate ? (
-                <div className="space-y-3 rounded-[16px] border p-4">
+                <CircleComposer
+                  circleId={community.id}
+                  circleName={community.name}
+                  authorId={currentUserId}
+                  authorName={currentDisplayName}
+                  checkIn={
+                    <form
+                      className="space-y-3"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void postCheckin();
+                      }}
+                    >
                   <p className="text-sm font-medium">Share a check-in with {community.name}</p>
                   <div className="flex gap-2">
                     {moodEmojis.map((mood) => (
@@ -604,18 +706,16 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
                     onChange={(e) => setCheckinMessage(e.target.value)}
                   />
                   <Button
+                    type="submit"
                     className="w-full"
                     disabled={isPosting}
                     aria-busy={isPosting}
-                    onClick={() => void postCheckin()}
                   >
                     {isPosting ? "Posting…" : "Post Check-In"}
                   </Button>
-                  <p className="text-[11px] text-muted-foreground">
-                    Check-ins are stored on this device only. Posting to other members needs shared
-                    Circles, which are disabled in this build.
-                  </p>
-                </div>
+                    </form>
+                  }
+                />
               ) : (
                 <div className="rounded-[16px] border border-dashed p-4">
                   <p className="text-sm text-muted-foreground">
@@ -629,45 +729,43 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
               )}
 
               <div className="space-y-4">
-                <h2 className="flex items-center gap-2 border-b pb-2 text-sm font-semibold">
-                  <MessageCircle className="h-4 w-4" /> Recent activity
-                </h2>
-                {circleCheckins.length === 0 ? (
+                <div className="flex items-center justify-between border-b pb-2 gap-2">
+                  <h2 className="flex items-center gap-2 text-sm font-semibold">
+                    <MessageCircle className="h-4 w-4" /> Recent activity
+                  </h2>
+                  {canParticipate && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 rounded-full text-xs gap-1"
+                      onClick={() => setIsComposerOpen(true)}
+                    >
+                      <Plus className="h-3.5 w-3.5" /> New Circle post
+                    </Button>
+                  )}
+                </div>
+                {sharedFailed && (
+                  <p role="alert" className="text-center text-sm text-muted-foreground">
+                    Other members' posts couldn't be loaded. Yours are shown.
+                  </p>
+                )}
+                {discussionActivity.length === 0 ? (
                   <p className="py-4 text-center text-sm text-muted-foreground">
                     {CIRCLE_DISCUSSION_EMPTY}
                   </p>
                 ) : (
                   <div className="space-y-4">
-                    {circleCheckins.map((checkin) => {
-                      const mood =
-                        moodEmojis.find((option) => option.score === checkin.moodScore)?.emoji ??
-                        "😐";
-                      const post: Post = {
-                        id: `checkin-${checkin.id}`,
-                        userId: checkin.userId,
-                        topicId: checkin.circleId || "community",
-                        content: `${mood} ${checkin.message || "Checked in"}`,
-                        postType: "post",
-                        reactions: { repost: 0 },
-                        commentCount: checkin.replies?.length || 0,
-                        repostCount: 0,
-                        createdAt: checkin.createdAt,
-                        authorName:
-                          checkin.userId === currentUserId ? currentDisplayName : checkin.userId,
-                        communityId: checkin.circleId,
-                        communityName: community.name,
-                      };
-                      return (
-                        <PostCard
-                          key={checkin.id}
-                          post={post}
-                          onReact={() => {
-                            /* Voting is unavailable for check-ins too. */
-                          }}
-                          authorName={post.authorName}
-                        />
-                      );
-                    })}
+                    {discussionActivity.map((post) => (
+                      <PostCard
+                        key={post.id}
+                        post={{ ...post, commentCount: replyCounts[post.id] ?? post.commentCount }}
+                        onReact={() => {
+                          /* Device-only posts cannot be voted on. */
+                        }}
+                        authorName={post.authorName || currentDisplayName}
+                      />
+                    ))}
                   </div>
                 )}
               </div>
@@ -751,7 +849,7 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
                         disabled={!libraryTitle.trim() || !librarySummary.trim()}
                         onClick={async () => {
                           try {
-                            const now = Date.now();
+                            const now = currentTimestampMs();
                             await addLibraryEntry({
                               id: crypto.randomUUID(),
                               roomId: community.id,
@@ -899,12 +997,14 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
               {community.tags && community.tags.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
                   {community.tags.map((tag) => (
-                    <span
+                    <button
                       key={tag}
-                      className="rounded-full bg-muted/60 px-2 py-0.5 text-xs font-medium text-muted-foreground"
+                      type="button"
+                      onClick={() => setLocation(`/community?q=${encodeURIComponent(tag)}`)}
+                      className="rounded-full bg-muted/60 hover:bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
                     >
                       #{tag}
-                    </span>
+                    </button>
                   ))}
                 </div>
               )}
@@ -979,6 +1079,20 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
                 </li>
               )}
             </ul>
+            {community.tags && community.tags.length > 0 && (
+              <div className="flex flex-wrap gap-1 pt-1">
+                {community.tags.slice(0, 6).map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => setLocation(`/community?q=${encodeURIComponent(tag)}`)}
+                    className="rounded-full bg-muted/60 hover:bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground hover:text-foreground transition-colors"
+                  >
+                    #{tag}
+                  </button>
+                ))}
+              </div>
+            )}
             <Button
               variant="outline"
               size="sm"
@@ -988,6 +1102,33 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
               See About
             </Button>
           </section>
+
+          {relatedBrains.length > 0 && (
+            <section className="space-y-2.5 rounded-[16px] border p-4">
+              <div className="flex items-center justify-between">
+                <h2 className="flex items-center gap-1.5 text-sm font-semibold">
+                  <BrainCircuit className="h-3.5 w-3.5 text-primary" /> Related Brains
+                </h2>
+                <Link href="/library" className="text-xs font-medium text-primary hover:underline">
+                  Library
+                </Link>
+              </div>
+              <ul className="space-y-1.5">
+                {relatedBrains.slice(0, 5).map((brain) => (
+                  <li key={brain.id}>
+                    <button
+                      type="button"
+                      onClick={() => setLocation(`/library?brainId=${encodeURIComponent(brain.id)}`)}
+                      className="w-full text-left rounded-xl border border-border/40 bg-card/50 hover:border-primary/40 hover:bg-muted/30 p-2.5 transition-colors"
+                    >
+                      <p className="text-xs font-semibold text-foreground truncate">{brain.title}</p>
+                      <p className="text-[11px] text-muted-foreground truncate">{brain.category}</p>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           <section className="space-y-3 rounded-[16px] border p-4">
             <div className="flex items-center justify-between">
@@ -1050,6 +1191,18 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
           />
         </aside>
       </div>
+
+      {isComposerOpen && (
+        <Suspense fallback={null}>
+          <PostCreator
+            isOpen={isComposerOpen}
+            onClose={() => setIsComposerOpen(false)}
+            onPostCreated={handleSaveCirclePost}
+            communities={communities.map((c) => ({ id: c.id, name: c.name }))}
+            initialCommunityId={community.id}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

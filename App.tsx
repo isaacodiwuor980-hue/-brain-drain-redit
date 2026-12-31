@@ -5,6 +5,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/lib/theme";
 import { AppShell } from "@/components/layout/AppShell";
+import { useActivitySignal } from "@/hooks/use-activity-signal";
 import { ReportBugModal } from "./ReportBugModal";
 import { useShortcuts } from "@/hooks/use-shortcuts";
 import { useMissionReminders } from "@/hooks/use-mission-reminders";
@@ -307,11 +308,22 @@ export function RouteErrorBoundary({ children }: { children: ReactNode }) {
 }
 
 function LegacyTopicsRedirect() {
-  const [, setLocation] = useLocation();
+  const [location, setLocation] = useLocation();
 
   useEffect(() => {
+    const match = /^\/topics\/([^/?#]+)/.exec(location);
+    if (match?.[1]) {
+      try {
+        const decoded = decodeURIComponent(match[1]).replace(/[-_]+/g, " ").trim();
+        if (decoded) {
+          safeStorage.setSession("mindspool-legacy-topic-filter", decoded);
+        }
+      } catch {
+        // Ignore storage errors under strict iframe rules.
+      }
+    }
     setLocation("/community");
-  }, [setLocation]);
+  }, [location, setLocation]);
 
   return null;
 }
@@ -322,6 +334,7 @@ function Router() {
   useMissionReminders();
   useSessionAnalytics();
   useRouteAnalytics();
+  useActivitySignal();
 
   return (
     <AppShell>

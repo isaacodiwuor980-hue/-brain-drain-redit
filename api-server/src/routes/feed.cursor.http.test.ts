@@ -21,7 +21,7 @@ let base = "";
 beforeAll(async () => {
   const app = express();
   app.use("/api", router);
-  await new Promise<void>((resolve) => { server = app.listen(0, "127.0.0.1", resolve); });
+  await new Promise<void>((resolve, reject) => { server = app.listen(0, "127.0.0.1", (error) => (error ? reject(error) : resolve())); });
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("No port");
   base = `http://127.0.0.1:${address.port}`;
@@ -38,7 +38,7 @@ beforeEach(() => {
 
 describe("feed cursor validation before the shared-read release gate", () => {
   it("rejects partial, malformed, injected and cursor-plus-offset requests before querying", async () => {
-    const invalid = [
+    const invalid: Array<Record<string, string>> = [
       { cursorId: "a" },
       { cursorCreatedAt: "2026-11-16T12:00:00Z" },
       { cursorCreatedAt: "2026-11-16T12:00:00Z", cursorId: 'bad"),or(true' },

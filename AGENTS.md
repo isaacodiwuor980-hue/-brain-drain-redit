@@ -50,6 +50,6 @@ These rules apply to every contributor and coding agent. The active repository d
 
 ## 5. Agent skills
 
-Reusable engineering skills are mirrored under `.agents/skills/` and `.claude/skills/`. Read the relevant `SKILL.md` before applying a skill; keep both copies in sync. These libraries guide work but do not override the product, security or release invariants above.
+Reusable engineering skills are mirrored under `.agents/skills/` and `.claude/skills/`. Read the relevant `.agents/skills/<skill>/SKILL.md` before applying a skill; keep both copies in sync. These libraries guide work but do not override the product, security or release invariants above.
 
 Do not assume a skill requires tools that are unavailable in the current environment. In particular, do not claim to have run multi-agent or external CLI workflows when they were not actually executed.

@@ -1,0 +1,16 @@
+node_modules/
+dist/
+dist-netlify/
+.netlify/
+.wrangler/
+coverage/
+logs/
+playwright-report/
+test-results/
+output/
+scripts/phase1-outputs/
+scripts/__pycache__/
+.agents/
+.claude/
+docs/audit-artifacts/
+*.pdf

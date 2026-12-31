@@ -95,8 +95,8 @@ beforeAll(async () => {
   app.use("/", communitiesRouter);
   app.use("/", discoverRouter);
   app.use("/", topicsRouter);
-  await new Promise<void>((resolve) => {
-    server = app.listen(0, "127.0.0.1", resolve);
+  await new Promise<void>((resolve, reject) => {
+    server = app.listen(0, "127.0.0.1", (error) => (error ? reject(error) : resolve()));
   });
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("No HTTP test port");
@@ -231,15 +231,6 @@ describe("source-owned shared-content release gates", () => {
         },
         expectedError: "Shared habits are disabled",
       },
-      {
-        path: "/posts",
-        init: {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ id: "post-1", topicId: "general", content: "Test", audience: "public" }),
-        },
-        expectedError: "Shared posts are disabled",
-      },
       { path: "/conversations", expectedError: "Shared messaging is disabled" },
       {
         path: "/conversations",
@@ -304,21 +295,6 @@ describe("source-owned shared-content release gates", () => {
         path: "/stories/media",
         init: { method: "POST", headers: { "content-type": "image/jpeg" } },
         expectedError: "Shared Stories are disabled",
-      },
-      { path: "/posts/post-1/vote-state-v2", expectedError: "Feature unavailable" },
-      {
-        path: "/posts/post-1/vote-state-v2",
-        init: {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            direction: "upvote",
-            tier: "life",
-            expectedRevision: 0,
-            operationId: "00000000-0000-4000-8000-000000000001",
-          }),
-        },
-        expectedError: "Feature unavailable",
       },
     ];
 

@@ -37,9 +37,10 @@ router.get("/ready", async (_req, res) => {
   if (config.supabase.isAuthConfigured) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 2_000);
+    let response: globalThis.Response | null = null;
     try {
       const authUrl = `${config.supabase.url.replace(/\/+$/, "")}/auth/v1/settings`;
-      const response = await fetch(authUrl, {
+      response = await fetch(authUrl, {
         method: "GET",
         headers: { apikey: config.supabase.publishableKey, Accept: "application/json" },
         signal: controller.signal,
@@ -49,6 +50,7 @@ router.get("/ready", async (_req, res) => {
       authCheck = "fail";
     } finally {
       clearTimeout(timeout);
+      await response?.body?.cancel?.().catch(() => undefined);
     }
   }
 
@@ -64,7 +66,7 @@ router.get("/ready", async (_req, res) => {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 2_000);
     try {
-      await supabase.get("topics", { limit: 1 });
+      await supabase.get("topics", { limit: 1, signal: controller.signal });
       supabaseCheck = "ok";
     } catch {
       supabaseCheck = "fail";

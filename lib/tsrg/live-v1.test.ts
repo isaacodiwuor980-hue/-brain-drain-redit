@@ -112,7 +112,7 @@ describe("server-side TSRG v1 baseline", () => {
     const ranked = rankLiveTsrgWindow([
       candidate("flagged", { brigadeDamping: 0.1, brigadeUntil: now + 60_000 }),
       candidate("normal"),
-    ], [], new Set(), now);
+    ], [vote("flagged", "a", "agree"), vote("normal", "b", "agree")], new Set(), now);
     expect(ranked[0].id).toBe("normal");
     const expired = rankLiveTsrgWindow([
       candidate("expired", { brigadeDamping: 0.1, brigadeUntil: now - 60_000 }),

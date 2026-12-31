@@ -10,6 +10,7 @@ import { idb } from "@/lib/db";
 import { useAuth } from "@/components/auth/AuthContext";
 import { isOwnedLocalBrain, type StoredBrain } from "@/lib/local-record-policy";
 import { assertImportFileSize, validateBrainImport } from "@/lib/brain-import";
+import { mainBranchNodes } from "@/lib/brain-main-nodes";
 
 interface ImportModalProps {
   isOpen: boolean;
@@ -156,7 +157,8 @@ export function ImportModal({ isOpen, onClose, onImport }: ImportModalProps) {
 
       const brainsToImport: BrainData[] = selectedBrains.map((b) => {
         const newBrainId = crypto.randomUUID();
-        const sourceNodes = parsedData.nodes.filter((n) => n.brain_id === b.id);
+        // Only the default line: other branches must not leak into the copy.
+        const sourceNodes = mainBranchNodes(b, parsedData.nodes);
         const idMap = new Map<string, string>();
         for (const n of sourceNodes) {
           idMap.set(n.id, crypto.randomUUID());
@@ -241,12 +243,18 @@ export function ImportModal({ isOpen, onClose, onImport }: ImportModalProps) {
         </DialogHeader>
 
         {!parsedData ? (
-          <div className="py-12 flex flex-col items-center justify-center border-2 border-dashed border-border/50 rounded-[16px] bg-background/50 hover:bg-muted/30 transition-colors cursor-pointer" onClick={() => fileInputRef.current?.click()}>
-            <FileJson className="w-12 h-12 text-muted-foreground mb-4" />
-            <h3 className="text-lg font-medium text-foreground mb-1">Select JSON File</h3>
-            <p className="text-sm text-muted-foreground">Click to browse your file system</p>
+          <>
+            <button
+              type="button"
+              className="w-full py-12 flex flex-col items-center justify-center border-2 border-dashed border-border/50 rounded-[16px] bg-background/50 hover:bg-muted/30 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <FileJson className="w-12 h-12 text-muted-foreground mb-4" />
+              <h3 className="text-lg font-medium text-foreground mb-1">Select JSON File</h3>
+              <p className="text-sm text-muted-foreground">Click to browse your file system</p>
+            </button>
             <input type="file" accept=".json,application/json" className="hidden" ref={fileInputRef} onChange={handleFileSelect} />
-          </div>
+          </>
         ) : (
           <div className="space-y-4">
             <div className="flex justify-between items-center p-3 bg-muted/20 rounded-md border border-border/50">
@@ -265,25 +273,26 @@ export function ImportModal({ isOpen, onClose, onImport }: ImportModalProps) {
                 {parsedData.brains.map((brain) => {
                   const nodeCount = parsedData.nodes.filter(n => n.brain_id === brain.id).length;
                   const isExisting = existingIds.has(brain.id);
+                  const checkboxId = `import-brain-${brain.id}`;
                   return (
-                    <div key={brain.id} className="flex items-start gap-3 p-3 rounded-md hover:bg-muted/50 cursor-pointer transition-colors" onClick={() => toggleBrain(brain.id)}>
+                    <div key={brain.id} className="flex items-start gap-3 p-3 rounded-md hover:bg-muted/50 transition-colors">
                       <Checkbox
+                        id={checkboxId}
                         checked={selectedIds.has(brain.id)}
-                        onClick={(e) => e.stopPropagation()}
                         onCheckedChange={() => toggleBrain(brain.id)}
                         className="mt-1"
                       />
-                      <div className="flex-1">
+                      <label htmlFor={checkboxId} className="flex-1 cursor-pointer">
                         <div className="flex items-center justify-between">
                           <p className="text-sm font-medium text-foreground leading-none mb-1">{brain.title}</p>
                           {isExisting && (
                             <span className="flex items-center text-xs text-amber-500 font-medium">
-                              <AlertTriangle className="w-3 h-3 mr-1" /> Already in library
+                              <AlertTriangle className="w-3 h-3 mr-1" /> Already in library: imports as a copy
                             </span>
                           )}
                         </div>
                         <p className="text-xs font-mono text-muted-foreground">{nodeCount} nodes • {brain.category}</p>
-                      </div>
+                      </label>
                     </div>
                   );
                 })}

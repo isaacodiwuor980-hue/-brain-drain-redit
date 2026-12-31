@@ -53,8 +53,9 @@ describe("isolated Supabase restore verification (W6)", () => {
 
   it("passes healthy restored catalogs and rejects leaked grants, missing RLS, public stories-media, or enabled flags", async () => {
     const db = await makeHealthyRestoredDb();
+    const runQuery = (sql: string, params?: unknown[]) => db.query(sql, params);
     try {
-      const ok = await verifyIsolatedRestoreCatalog((sql, params) => db.query(sql, params), {
+      const ok = await verifyIsolatedRestoreCatalog(runQuery, {
         minUsers: 1,
         minMigrations: 1,
       });
@@ -66,20 +67,64 @@ describe("isolated Supabase restore verification (W6)", () => {
 
       await db.exec("GRANT SELECT ON TABLE public.server_feature_flags TO authenticated");
       await expect(
-        verifyIsolatedRestoreCatalog((sql, params) => db.query(sql, params)),
+        verifyIsolatedRestoreCatalog(runQuery),
       ).rejects.toThrow(/Residual public table grants/i);
 
       await db.exec("REVOKE ALL ON TABLE public.server_feature_flags FROM authenticated");
-      await db.exec("UPDATE public.server_feature_flags SET enabled = true WHERE name = 'shared_posts_v1'");
+      await db.exec(
+        "UPDATE public.server_feature_flags SET enabled = true WHERE name = 'shared_posts_v1'",
+      );
       await expect(
-        verifyIsolatedRestoreCatalog((sql, params) => db.query(sql, params)),
+        verifyIsolatedRestoreCatalog(runQuery),
       ).rejects.toThrow(/server_feature_flags enabled/i);
 
       await db.exec("UPDATE public.server_feature_flags SET enabled = false");
       await db.exec("UPDATE storage.buckets SET public = true WHERE id = 'stories-media'");
       await expect(
-        verifyIsolatedRestoreCatalog((sql, params) => db.query(sql, params)),
+        verifyIsolatedRestoreCatalog(runQuery),
       ).rejects.toThrow(/stories-media MUST NOT be public/i);
+
+      await db.exec("UPDATE storage.buckets SET public = false WHERE id = 'stories-media'");
+      await db.exec("GRANT SELECT (name) ON TABLE public.server_feature_flags TO authenticated");
+      await expect(
+        verifyIsolatedRestoreCatalog(runQuery),
+      ).rejects.toThrow(/Residual public column grants/i);
+      await db.exec("REVOKE ALL ON TABLE public.server_feature_flags FROM authenticated");
+
+      await db.exec(`
+        CREATE FUNCTION private.can_self_join_public_community_v1(p_community_id text, p_user_id uuid)
+        RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT true $$;
+        REVOKE ALL ON FUNCTION private.can_self_join_public_community_v1(text, uuid) FROM PUBLIC, anon, authenticated;
+        GRANT EXECUTE ON FUNCTION private.can_self_join_public_community_v1(text, uuid) TO authenticated, service_role;
+
+        CREATE FUNCTION private.is_current_user_conversation_participant(p_conversation_id text)
+        RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT true $$;
+        REVOKE ALL ON FUNCTION private.is_current_user_conversation_participant(text) FROM PUBLIC, anon, authenticated;
+        GRANT EXECUTE ON FUNCTION private.is_current_user_conversation_participant(text) TO authenticated, service_role;
+      `);
+      await expect(
+        verifyIsolatedRestoreCatalog(runQuery),
+      ).resolves.toMatchObject({ ok: true });
+
+      await db.exec(
+        "GRANT EXECUTE ON FUNCTION private.can_self_join_public_community_v1(text, uuid) TO anon",
+      );
+      await expect(
+        verifyIsolatedRestoreCatalog(runQuery),
+      ).rejects.toThrow(/Residual PUBLIC\/anon\/authenticated EXECUTE/i);
+      await db.exec(
+        "REVOKE EXECUTE ON FUNCTION private.can_self_join_public_community_v1(text, uuid) FROM anon",
+      );
+
+      await db.exec(`
+        CREATE FUNCTION private.is_community_admin(p_community_id text)
+        RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+        REVOKE ALL ON FUNCTION private.is_community_admin(text) FROM PUBLIC, anon, authenticated;
+        GRANT EXECUTE ON FUNCTION private.is_community_admin(text) TO authenticated;
+      `);
+      await expect(
+        verifyIsolatedRestoreCatalog(runQuery),
+      ).rejects.toThrow(/is_community_admin/i);
     } finally {
       await db.close();
     }

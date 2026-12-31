@@ -59,8 +59,8 @@ let base: string;
 beforeAll(async () => {
   const host = express();
   host.use(app);
-  await new Promise<void>((resolve) => {
-    server = host.listen(0, "127.0.0.1", resolve);
+  await new Promise<void>((resolve, reject) => {
+    server = host.listen(0, "127.0.0.1", (error) => (error ? reject(error) : resolve()));
   });
   const addr = server.address();
   if (!addr || typeof addr === "string") throw new Error("Server failed to bind ephemeral port");

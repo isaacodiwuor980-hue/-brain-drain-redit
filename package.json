@@ -29,11 +29,12 @@
     "cloudflare:benchmark": "tsx scripts/cloudflare-capacity-benchmark.ts",
     "cloudflare:dev": "npm run build && npm run cloudflare:prepare && node scripts/run-cloudflare-dev.mjs",
     "cloudflare:deploy": "npm run build && npm run cloudflare:prepare && npx --yes wrangler@4.175.0 deploy",
-    "audit:migration-provenance": "node scripts/migration-provenance-audit.mjs docs/audit-artifacts/supabase-primary-migrations-2026-12-22.json docs/audit-artifacts/supabase-staging-migrations-2026-12-22.json",
+    "audit:migration-provenance": "node scripts/migration-provenance-audit.mjs docs/audit-artifacts/supabase-primary-migrations-2026-12-26.json docs/audit-artifacts/supabase-staging-migrations-2026-12-25.json",
     "audit:rpc-contract": "node scripts/verify-api-rpc-contract.mjs",
     "backup:supabase:bundle": "node scripts/backup-supabase-bundle.mjs",
     "verify:supabase:restore": "node scripts/verify-supabase-restore.mjs",
-    "test:supabase:staging-auth-smoke": "node scripts/supabase-staging-auth-smoke.mjs"
+    "test:supabase:staging-auth-smoke": "node scripts/supabase-staging-auth-smoke.mjs",
+    "test:postgres:trust-and-safety": "tsx scripts/test/trust-and-safety-postgres.ts"
   },
   "dependencies": {
     "@radix-ui/react-alert-dialog": "^1.1.7",
@@ -110,6 +111,9 @@
   "overrides": {
     "@grpc/grpc-js": "^1.13.6",
     "postcss-selector-parser": "^6.1.5",
-    "semver@^6.0.0": "6.3.2"
+    "semver@^6.0.0": "6.3.2",
+    "@sentry/bundler-plugins": {
+      "glob": "^15.0.20"
+    }
   }
 }

@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { getVerifiedAuthToken } from "@/lib/verified-auth-token";
 import { useAuth } from "@/components/auth/AuthContext";
 import { env } from "@/lib/env";
+import { fetchWithTimeout } from "@/lib/fetch-timeout";
 
 export type HandshakeState = "none" | "pending_mine" | "pending_theirs" | "confirmed";
 
@@ -22,6 +23,9 @@ export interface DailyMatch {
   };
   isMutual: boolean;
   matchedTags: string[];
+  /** Topics they offer that you need, and the reverse. */
+  youGet?: string[];
+  theyGet?: string[];
   distanceMeters: number | null;
   reasons: string[];
   handshake: HandshakeState;
@@ -54,13 +58,18 @@ export function useDailyMatches(limit = 5) {
     enabled,
     staleTime: 5 * 60_000, // "daily" ranking — avoid refetch churn per navigation.
     retry: false,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const token = await getVerifiedAuthToken(ownerId);
-      const res = await fetch(`/api/matches/daily?limit=${limit}`, {
+      const res = await fetchWithTimeout(`${env.apiBaseUrl ?? ""}/api/matches/daily?limit=${limit}`, {
         headers: { Authorization: `Bearer ${token}` },
+        signal,
       });
-      if (res.status === 404) return [];
+      if (res.status === 404) {
+        void res.body?.cancel?.().catch(() => undefined);
+        return [];
+      }
       if (!res.ok) {
+        void res.body?.cancel?.().catch(() => undefined);
         throw new Error(`Matches unavailable (status ${res.status})`);
       }
       const payload = await res.json() as { matches?: DailyMatch[] } | null;
@@ -89,7 +98,7 @@ export function useConfirmMutualHelp() {
         throw new Error("Mutual matching is not enabled on this deployment.");
       }
       const token = await getVerifiedAuthToken(ownerId);
-      const res = await fetch("/api/matches/handshake", {
+      const res = await fetchWithTimeout(`${env.apiBaseUrl ?? ""}/api/matches/handshake`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

@@ -15,7 +15,7 @@ import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { triggerHaptic } from "@/lib/device";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Plus, Play, BrainCircuit, Film, ImageOff } from "lucide-react";
+import { Plus, Play, BrainCircuit, Film, ImageOff, Trash2 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { resolveMediaUrl, findStoryVideo, findStoryImage, clampStoryVideoDuration } from "@/lib/media";
 import { useAuth } from "@/components/auth/AuthContext";
@@ -97,9 +97,11 @@ function SmartMedia({ src, alt, isVideo, poster, eager = false }: {
 
 export function StoriesBar() {
   const { user } = useAuth();
-  const { stories, isLoading, storiesError, isShared, markAsViewed, addStory } = useStories(user?.id);
+  const { stories, isLoading, storiesError, isShared, markAsViewed, addStory, deleteStory } = useStories(user?.id);
   const { toast } = useToast();
   const { brains } = useDatabase();
+  const [confirmDeleteStoryId, setConfirmDeleteStoryId] = useState<string | null>(null);
+  const [deletingStory, setDeletingStory] = useState(false);
   
   const [runningBrainId, setRunningBrainId] = useState<string | null>(null);
   
@@ -218,8 +220,31 @@ export function StoriesBar() {
     triggerHaptic("light");
     setViewerState(null);
     setRunningBrainId(null);
+    setConfirmDeleteStoryId(null);
     setProgress(0);
   }, []);
+
+  const handleDeleteActiveStory = useCallback(async (storyId: string) => {
+    if (deletingStory) return;
+    setDeletingStory(true);
+    try {
+      await deleteStory(storyId);
+      setConfirmDeleteStoryId(null);
+      closeViewer();
+      toast({
+        title: "Story deleted",
+        description: isShared ? "Removed from shared Stories." : "Removed from this device.",
+      });
+    } catch (error) {
+      toast({
+        title: "Could not delete Story",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setDeletingStory(false);
+    }
+  }, [closeViewer, deleteStory, deletingStory, isShared, toast]);
 
   const handleNext = useCallback(() => {
     triggerHaptic("selection");
@@ -603,17 +628,65 @@ export function StoriesBar() {
                 </div>
 
                 {/* Story Header */}
-                <div className="flex items-center gap-3 mb-8 mt-4 relative z-50 pointer-events-none">
-                  <Avatar className="w-10 h-10 border border-white/20">
-                    <AvatarImage src={activeStory.authorAvatar} />
-                    <AvatarFallback>{activeStory.authorName?.slice(0,2)}</AvatarFallback>
-                  </Avatar>
-                  <div>
-                    <h3 className="font-medium">{activeStory.authorName}</h3>
-                    <p className="text-xs text-white/60">
-                      {new Date(activeStory.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </p>
+                <div className="flex items-center justify-between gap-3 mb-8 mt-4 relative z-50 pointer-events-none">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Avatar className="w-10 h-10 border border-white/20 shrink-0">
+                      <AvatarImage src={activeStory.authorAvatar} />
+                      <AvatarFallback>{activeStory.authorName?.slice(0,2)}</AvatarFallback>
+                    </Avatar>
+                    <div className="min-w-0">
+                      <h3 className="font-medium truncate">{activeStory.authorName}</h3>
+                      <p className="text-xs text-white/60">
+                        {new Date(activeStory.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      </p>
+                    </div>
                   </div>
+
+                  {(activeStory.userId === user?.id || activeStory.isOwn === true) && (
+                    <div className="pointer-events-auto flex items-center gap-1.5 pr-7">
+                      {confirmDeleteStoryId === activeStory.id ? (
+                        <>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="destructive"
+                            disabled={deletingStory}
+                            onClick={() => void handleDeleteActiveStory(activeStory.id)}
+                            className="h-7 rounded-full px-2.5 text-xs"
+                          >
+                            {deletingStory ? "Deleting…" : "Delete"}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            disabled={deletingStory}
+                            onClick={() => {
+                              setConfirmDeleteStoryId(null);
+                              setViewerState((prev) => (prev ? { ...prev, isPaused: false } : null));
+                            }}
+                            className="h-7 rounded-full px-2.5 text-xs"
+                          >
+                            Cancel
+                          </Button>
+                        </>
+                      ) : (
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          aria-label="Delete story"
+                          onClick={() => {
+                            setViewerState((prev) => (prev ? { ...prev, isPaused: true } : null));
+                            setConfirmDeleteStoryId(activeStory.id);
+                          }}
+                          className="h-8 w-8 rounded-full bg-black/40 text-white hover:bg-destructive hover:text-white"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex-1 flex flex-col items-center justify-center text-center relative z-30 pointer-events-none">
@@ -701,8 +774,12 @@ export function StoriesBar() {
 
                 {activeStory.brainId && (
                   <div className="mt-8 mb-4 relative z-50">
-                    <div className="bg-white/10 border border-white/20 p-4 rounded-[16px] flex items-center justify-between backdrop-blur-sm cursor-pointer hover:bg-white/20 transition-colors"
-                         onClick={() => setRunningBrainId(activeStory.brainId!)}>
+                    <button
+                      type="button"
+                      className="w-full text-left bg-white/10 border border-white/20 p-4 rounded-[16px] flex items-center justify-between backdrop-blur-sm cursor-pointer hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white transition-colors"
+                      onClick={() => setRunningBrainId(activeStory.brainId!)}
+                      aria-label="Run attached Brain"
+                    >
                       <div className="flex items-center gap-3">
                          <div className="w-10 h-10 bg-primary/20 rounded-full flex items-center justify-center border border-primary/30">
                            <BrainCircuit className="w-5 h-5 text-primary" />
@@ -712,14 +789,13 @@ export function StoriesBar() {
                            <p className="text-xs text-white/60">Tap to run this module</p>
                          </div>
                       </div>
-                      <Button 
-                        size="icon"
-                        aria-label="Run attached Brain"
-                        className="rounded-full bg-white text-black hover:bg-white/90 pointer-events-none"
+                      <span
+                        aria-hidden="true"
+                        className="w-9 h-9 rounded-full bg-white text-black inline-flex items-center justify-center shrink-0"
                       >
                         <Play className="w-4 h-4 ml-0.5" />
-                      </Button>
-                    </div>
+                      </span>
+                    </button>
                   </div>
                 )}
               </motion.div>

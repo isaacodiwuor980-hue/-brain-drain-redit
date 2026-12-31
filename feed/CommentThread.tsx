@@ -1,8 +1,11 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, type ReactNode } from "react";
+import { CommentSourceControls } from "./CommentSourceControls";
 import { useComments, CommentWithChildren } from "@/hooks/use-comments";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
+import { MentionTagTextarea } from "./MentionTagTextarea";
+import { TaggedText } from "./TaggedText";
+import { cleanUsernameHandle, resolveMentionsForContent } from "@/lib/tagging";
 import { useToast } from "@/hooks/use-toast";
 import {
   MessageCircle,
@@ -31,7 +34,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { formatDistanceToNow } from "date-fns";
 import { triggerHaptic } from "@/lib/device";
-import { Comment } from "@/lib/types";
+import { Comment, TaggedPersonRef } from "@/lib/types";
 import { useAuth } from "@/components/auth/AuthContext";
 import { displayNameOr, userIdOr } from "@/lib/user-data";
 import { visibleCommentsWhilePrivacyUnverified } from "@/lib/confidential-comment-safety";
@@ -128,6 +131,13 @@ export function CommentThread({
   const [sortMode, setSortMode] = useState<SortMode>("newest");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
+  const [picked, setPicked] = useState<TaggedPersonRef[]>([]);
+  const pickPerson = (person: TaggedPersonRef) =>
+    setPicked((prev) =>
+      prev.some((p) => p.username.toLowerCase() === person.username.toLowerCase())
+        ? prev
+        : [...prev, person],
+    );
   const { toast } = useToast();
 
   // BUG FIX: the early return for isLoadingComments MUST come AFTER all
@@ -162,10 +172,20 @@ export function CommentThread({
       // Q&A = threads with more answers float up.
       sorted.sort((a, b) => b.children.length - a.children.length);
     } else {
-      sorted.sort((a, b) => b.createdAt - a.createdAt);
+      // Replies newer than the last load have no rank and stay on top.
+      sorted.sort((a, b) => (a.debateRank ?? -1) - (b.debateRank ?? -1) || b.createdAt - a.createdAt);
     }
     return sorted;
   }, [tree, sortMode]);
+
+  // People already in this thread can be tagged with "@".
+  const threadParticipants: TaggedPersonRef[] = [];
+  for (const c of visibleComments) {
+    const username = cleanUsernameHandle(c.authorName || "");
+    if (username && !threadParticipants.some((p) => p.username === username)) {
+      threadParticipants.push({ id: c.authorId, username, displayName: c.authorName || username });
+    }
+  }
 
   // Now safe to early-return — all hooks above have been called.
   if (isLoadingComments) {
@@ -181,11 +201,13 @@ export function CommentThread({
 
     setIsSubmitting(true);
     triggerHaptic("success");
+    const mentions = resolveMentionsForContent(text, picked, threadParticipants);
     try {
       await addComment({
         postId,
         parentId,
         content: text,
+        mentions: mentions.length > 0 ? mentions : undefined,
         authorName: currentDisplayName,
         isConfidential: isConfidentialReply,
       });
@@ -281,7 +303,10 @@ export function CommentThread({
 
   // ── Comment Node renderer (shared across the whole thread) ──────
 
-  const CommentNode = ({ node, depth = 0 }: { node: CommentWithChildren; depth?: number }) => {
+  // A plain function, not a component: a component declared in here gets a new
+  // identity every render, which remounted the thread on each keystroke and
+  // threw away the reply box being typed in.
+  const renderNode = (node: CommentWithChildren, depth = 0): ReactNode => {
     const isReplying = replyToId === node.id;
     const isEditing = editingId === node.id;
     const isCollapsed = collapsed[node.id];
@@ -291,7 +316,7 @@ export function CommentThread({
 
     if (node.isDeleted) {
       return (
-        <div className="flex items-center gap-3 mt-2 py-1.5 px-2 text-[13px] text-muted-foreground/80 italic" style={{ paddingLeft: `${paddingLeft}rem` }}>
+        <div key={node.id} className="flex items-center gap-3 mt-2 py-1.5 px-2 text-[13px] text-muted-foreground/80 italic" style={{ paddingLeft: `${paddingLeft}rem` }}>
           <Avatar className="w-7 h-7 grayscale opacity-50 shrink-0"><AvatarFallback className="text-[10px] bg-muted">··</AvatarFallback></Avatar>
           <span className="flex-1">Reply deleted by author.</span>
           {canEditOrDelete(node) && (
@@ -304,7 +329,7 @@ export function CommentThread({
     }
 
     return (
-      <div className="flex flex-col mt-2 group" style={{ paddingLeft: `${paddingLeft}rem` }}>
+      <div key={node.id} className="flex flex-col mt-2 group" style={{ paddingLeft: `${paddingLeft}rem` }}>
         <div className="flex gap-3 relative rounded-lg">
           <div className="flex flex-col items-center shrink-0">
             <Avatar className="w-8 h-8 border z-10 bg-background">
@@ -313,7 +338,7 @@ export function CommentThread({
               </AvatarFallback>
             </Avatar>
             {node.children.length > 0 && (
-              <button type="button" onClick={() => setCollapsed((prev) => ({ ...prev, [node.id]: !prev[node.id] }))} aria-label={isCollapsed ? "Expand" : "Collapse"} className="w-[2px] grow mt-2 mb-[-8px] rounded-full bg-border/40 hover:bg-primary/40 transition-colors cursor-pointer" />
+              <button type="button" onClick={() => setCollapsed((prev) => ({ ...prev, [node.id]: !showAsCollapsed }))} aria-label={showAsCollapsed ? "Expand" : "Collapse"} className="w-[2px] grow mt-2 mb-[-8px] rounded-full bg-border/40 hover:bg-primary/40 transition-colors cursor-pointer" />
             )}
           </div>
           <div className="flex-1 pb-2 min-w-0">
@@ -353,21 +378,26 @@ export function CommentThread({
 
             {isEditing ? (
               <div className="mt-1.5 space-y-2">
-                <Textarea value={editDraft} onChange={(e) => setEditDraft(e.target.value)} className="min-h-[50px] text-[14px] resize-none py-2 px-3 bg-transparent border border-border/50 rounded-xl" autoFocus />
+                <MentionTagTextarea value={editDraft} onChangeValue={setEditDraft} extraPeople={threadParticipants} className="min-h-[50px] text-[14px] resize-none py-2 px-3 bg-transparent border border-border/50 rounded-xl" autoFocus />
                 <div className="flex justify-end gap-2">
                   <Button variant="ghost" size="sm" className="rounded-full text-xs" onClick={cancelEdit}>Cancel</Button>
                   <Button size="sm" className="rounded-full px-4 font-semibold" onClick={() => void saveEdit(node)} disabled={!editDraft.trim() || isSubmitting} aria-busy={isSubmitting}>{isSubmitting ? "Saving…" : "Save"}</Button>
                 </div>
               </div>
             ) : (
-              <p className="text-[14px] whitespace-pre-wrap mt-0.5 leading-relaxed text-foreground/90 break-words">{node.content || ""}</p>
+              <p className="text-[14px] whitespace-pre-wrap mt-0.5 leading-relaxed text-foreground/90 break-words"><TaggedText text={node.content || ""} mentions={node.mentions} /></p>
             )}
 
             <div className="flex items-center justify-between pt-1.5 pb-0.5 -ml-2 gap-2">
               <div className="flex items-center gap-1.5 flex-wrap">
                 {/* Vote controls omit visible totals; this is not an API privacy boundary. */}
                 <CommentVoteControls />
+                {node.deliveryState === "shared" && node.sourceLabel !== undefined && !node.isDeleted && (
+                  <CommentSourceControls commentId={node.id} label={node.sourceLabel} mine={node.sourceMine ?? null}
+                    canChoose={node.isOwn !== true} onSaved={() => void refetchComments()} />
+                )}
                 <Button variant="ghost" size="sm" className="h-7 px-2.5 text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-full active:scale-90"
+                  aria-label={isReplying ? `Cancel reply to ${node.authorName}` : `Reply to ${node.authorName}`} aria-expanded={isReplying}
                   onClick={() => { triggerHaptic("selection"); setReplyToId(isReplying ? null : node.id); setIsConfidentialReply(false); if (isEditing) cancelEdit(); }}>
                   <MessageCircle className="w-3.5 h-3.5" />
                 </Button>
@@ -379,8 +409,8 @@ export function CommentThread({
                 )}
                 {node.children.length > 0 && (
                   <Button variant="ghost" size="sm" className="h-7 px-2.5 gap-1 text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-full active:scale-90 text-[12px] font-medium"
-                    onClick={() => setCollapsed((prev) => ({ ...prev, [node.id]: !prev[node.id] }))} aria-expanded={!isCollapsed}>
-                    {isCollapsed ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
+                    onClick={() => setCollapsed((prev) => ({ ...prev, [node.id]: !showAsCollapsed }))} aria-expanded={!showAsCollapsed}>
+                    {showAsCollapsed ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
                     <span className="tabular-nums">{node.children.length}</span>
                   </Button>
                 )}
@@ -428,7 +458,7 @@ export function CommentThread({
                 <div className="flex gap-2 items-start">
                   <Avatar className="w-6 h-6 shrink-0 mt-1 border"><AvatarFallback className="text-[9px] bg-muted">ME</AvatarFallback></Avatar>
                   <div className="flex-1 flex flex-col gap-2">
-                    <Textarea value={inlineContent} onChange={(e) => setInlineContent(e.target.value)} placeholder="Reply..." className="min-h-[50px] text-[14px] resize-none py-2 px-3 bg-transparent border border-border/50 rounded-xl" autoFocus />
+                    <MentionTagTextarea value={inlineContent} onChangeValue={setInlineContent} extraPeople={threadParticipants} onMentionSelected={pickPerson} placeholder="Reply..." className="min-h-[50px] text-[14px] resize-none py-2 px-3 bg-transparent border border-border/50 rounded-xl" autoFocus />
                     <div className="flex items-center justify-between flex-wrap gap-2">
                       <button type="button" disabled title="Confidential replies are unavailable" className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all active:scale-95 ${isConfidentialReply ? "bg-amber-500/15 text-amber-600 border border-amber-500/40" : "text-muted-foreground hover:text-foreground hover:bg-muted/50 border border-transparent"}`}>
                         {isConfidentialReply ? <Lock className="w-3 h-3" /> : <Shield className="w-3 h-3" />} {isConfidentialReply ? "Confidential" : "Public"}
@@ -447,7 +477,7 @@ export function CommentThread({
 
         {node.children.length > 0 && !showAsCollapsed && (
           <div className="flex flex-col">
-            {node.children.map(child => <CommentNode key={child.id} node={child} depth={depth + 1} />)}
+            {node.children.map(child => renderNode(child, depth + 1))}
           </div>
         )}
         {node.children.length > 0 && showAsCollapsed && (
@@ -485,9 +515,11 @@ export function CommentThread({
         <div className="flex gap-2 items-start">
           <Avatar className="w-7 h-7 shrink-0 border"><AvatarFallback className="text-[10px] bg-muted">ME</AvatarFallback></Avatar>
           <div className="flex-1 flex flex-col gap-2">
-            <Textarea
+            <MentionTagTextarea
               value={content}
-              onChange={(e) => setContent(e.target.value)}
+              onChangeValue={setContent}
+              extraPeople={threadParticipants}
+              onMentionSelected={pickPerson}
               placeholder="Add a comment..."
               className="min-h-[50px] text-[14px] resize-none py-2 px-3 bg-transparent border border-border/50 rounded-xl"
             />
@@ -521,9 +553,7 @@ export function CommentThread({
         </p>
       ) : (
         <div className="space-y-1">
-          {sortedRoots.map((node) => (
-            <CommentNode key={node.id} node={node} />
-          ))}
+          {sortedRoots.map((node) => renderNode(node))}
         </div>
       )}
 

@@ -8,6 +8,7 @@ import compression from "compression";
 import apiApp from "./api-server/src/app";
 import { config } from "./api-server/src/lib/config";
 import { renderDataQualityPage } from "./lib/data-quality-page";
+import { resolveLegalPagePath } from "./lib/legal-pages";
 import { buildCsp, buildCspReportOnly, createCspNonce, injectStyleNonces } from "./lib/csp";
 import { isPrivateBuildArtifact } from "./lib/static-artifact-policy";
 import { isMissingAssetRequest } from "./lib/static-fallback-policy";
@@ -165,6 +166,18 @@ ${urls.map((u) => `  <url>\n    <loc>${origin}${u.loc}</loc>\n    <lastmod>${u.l
     res.type("html").send(injectStyleNonces(renderDataQualityPage({ origin }), String(res.locals.cspNonce ?? "")));
   });
 
+  // Serve standalone legal pages at both clean URLs (/privacy-policy,
+  // /terms-of-service) and .html URLs in both development and production.
+  // Without explicit clean-URL handlers, Express SPA fallback returned
+  // index.html (200) and React rendered <NotFound />.
+  app.get(["/privacy-policy", "/terms-of-service"], (req, res, next) => {
+    const filePath = resolveLegalPagePath(req.path, process.cwd(), isProduction);
+    if (!filePath) return next();
+    const html = fs.readFileSync(filePath, "utf8");
+    res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+    res.type("html").send(injectStyleNonces(html, String(res.locals.cspNonce ?? "")));
+  });
+
   // Vite middleware for development / static serving for production.
   // The run mode is set by the npm script (dev → development, start →
   // production); dotenv never overrides an already-set process.env value,
@@ -282,9 +295,11 @@ ${urls.map((u) => `  <url>\n    <loc>${origin}${u.loc}</loc>\n    <lastmod>${u.l
     // Supabase is briefly unavailable. Verified 2026-11-14.
     for (const mode of ["foryou", "following"] as const) {
       const warmupUrl = `http://localhost:${PORT}/api/feed?mode=${mode}&limit=20`;
-      fetch(warmupUrl).catch((err) => {
-        console.warn(`[warmup] feed pre-fetch (${mode}) failed (non-fatal):`, err);
-      });
+      fetch(warmupUrl, { signal: AbortSignal.timeout(5_000) })
+        .then((res) => res.body?.cancel?.().catch(() => undefined))
+        .catch((err) => {
+          console.warn(`[warmup] feed pre-fetch (${mode}) failed (non-fatal):`, err);
+        });
     }
   });
 

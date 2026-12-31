@@ -20,11 +20,11 @@ const brain: Brain = {
 } as Brain;
 
 const nodes: Node[] = [
-  { id: "n1", brain_id: "brain-1", node_type: "question", content: "Is your budget under $800?", if_true_node_id: "n2", if_false_node_id: "n3" },
-  { id: "n2", brain_id: "brain-1", node_type: "outcome", content: "Get a budget Windows laptop" },
-  { id: "n3", brain_id: "brain-1", node_type: "question", content: "Do you prefer macOS?", if_true_node_id: "n4", if_false_node_id: "n4" },
-  { id: "n4", brain_id: "brain-1", node_type: "outcome", content: "Buy a MacBook Air 🍎" },
-] as Node[];
+  { id: "n1", brain_id: "brain-1", node_type: "question", question_text: "Is your budget under $800?", if_true_node_id: "n2", if_false_node_id: "n3" },
+  { id: "n2", brain_id: "brain-1", node_type: "outcome", result_text: "Get a budget Windows laptop" },
+  { id: "n3", brain_id: "brain-1", node_type: "question", question_text: "Do you prefer macOS?", if_true_node_id: "n4", if_false_node_id: "n4" },
+  { id: "n4", brain_id: "brain-1", node_type: "outcome", result_text: "Buy a MacBook Air 🍎" },
+];
 
 describe("share-link encoding", () => {
   it("round-trips a brain with unicode content", () => {
@@ -35,7 +35,7 @@ describe("share-link encoding", () => {
     expect(decoded.payload.brain.title).toBe(brain.title);
     expect(decoded.payload.brain.description).toBe(brain.description);
     expect(decoded.payload.nodes).toHaveLength(nodes.length);
-    expect(decoded.payload.nodes[3].content).toBe(nodes[3].content);
+    expect(decoded.payload.nodes[3].result_text).toBe(nodes[3].result_text);
     expect(decoded.legacy).toBe(false);
   });
 

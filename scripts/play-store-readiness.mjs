@@ -29,6 +29,7 @@ function line(level, msg) {
 async function fetchHeaders(path) {
   try {
     const res = await fetch(`${BASE}${path}`, { signal: AbortSignal.timeout(8000) });
+    await res.body?.cancel?.().catch(() => undefined);
     return { status: res.status, headers: res.headers, ok: res.ok };
   } catch (e) {
     return { status: 0, error: e.message };
@@ -40,16 +41,6 @@ async function fetchText(path) {
     const res = await fetch(`${BASE}${path}`, { signal: AbortSignal.timeout(8000) });
     const text = await res.text();
     return { status: res.status, text, ok: res.ok };
-  } catch (e) {
-    return { status: 0, error: e.message };
-  }
-}
-
-async function fetchJson(path) {
-  try {
-    const res = await fetch(`${BASE}${path}`, { signal: AbortSignal.timeout(8000) });
-    const json = await res.json();
-    return { status: res.status, json, ok: res.ok };
   } catch (e) {
     return { status: 0, error: e.message };
   }
@@ -192,24 +183,33 @@ console.log("\n=== 5. Digital Asset Links (TWA) ===");
 // ============================================================
 console.log("\n=== 6. Legal Pages ===");
 {
-  for (const page of ["/privacy-policy", "/terms-of-service", "/legal.css"]) {
-    const r = await fetchHeaders(page);
-    if (r.status === 200) line("PASS", `${page} is served`);
-    else { line("FAIL", `${page} returned status ${r.status}`); bugs.push(`legal ${page}`); }
+  {
+    const r = await fetchHeaders("/legal.css");
+    if (r.status === 200) line("PASS", "/legal.css is served");
+    else { line("FAIL", `/legal.css returned status ${r.status}`); bugs.push("legal /legal.css"); }
   }
-  for (const page of ["/privacy-policy.html", "/terms-of-service.html"]) {
-    const r = await fetchText(page);
+  const legalPages = [
+    { path: "/privacy-policy", expectedTitle: "<title>Privacy Policy — MindSpool</title>" },
+    { path: "/terms-of-service", expectedTitle: "<title>Terms of Service — MindSpool</title>" },
+    { path: "/privacy-policy.html", expectedTitle: "<title>Privacy Policy — MindSpool</title>" },
+    { path: "/terms-of-service.html", expectedTitle: "<title>Terms of Service — MindSpool</title>" },
+  ];
+  for (const page of legalPages) {
+    const r = await fetchText(page.path);
     if (r.status !== 200) {
-      line("FAIL", `${page} returned status ${r.status}`);
-      bugs.push(`legal ${page}`);
+      line("FAIL", `${page.path} returned status ${r.status}`);
+      bugs.push(`legal ${page.path}`);
+    } else if (!r.text.includes(page.expectedTitle) || r.text.includes('<div id="root"></div>')) {
+      line("FAIL", `${page.path} served SPA fallback or unexpected page instead of standalone legal document`);
+      bugs.push(`legal document mismatch ${page.path}`);
     } else if (/<style\b/i.test(r.text)) {
-      line("FAIL", `${page} contains inline <style> (violates hardened style CSP)`);
-      bugs.push(`legal inline style ${page}`);
+      line("FAIL", `${page.path} contains inline <style> (violates hardened style CSP)`);
+      bugs.push(`legal inline style ${page.path}`);
     } else if (!r.text.includes('/legal.css')) {
-      line("FAIL", `${page} missing /legal.css stylesheet link`);
-      bugs.push(`legal css link ${page}`);
+      line("FAIL", `${page.path} missing /legal.css stylesheet link`);
+      bugs.push(`legal css link ${page.path}`);
     } else {
-      line("PASS", `${page} is served CSP-clean with /legal.css`);
+      line("PASS", `${page.path} is served CSP-clean with /legal.css`);
     }
   }
 }

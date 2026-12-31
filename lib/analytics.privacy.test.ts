@@ -85,4 +85,18 @@ describe("local activity privacy integration", () => {
   it("fails closed when browser preference storage is unavailable", async () => {
     resetDBConnection(); vi.stubGlobal("indexedDB", undefined); await trackEvent("topic_selected", {topicId:"example"}); await flushAnalyticsEvents(); expect(fetch).not.toHaveBeenCalled(); await expect(getVisibleAnalyticsEvents()).rejects.toThrow("indexedDB unavailable");
   });
+  it("cancels unread analytics response body and attaches an abort signal", async () => {
+    const cancel = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      headers: new Headers({ "content-type": "application/json" }),
+      body: { cancel } as unknown as ReadableStream<Uint8Array>,
+    } as Response);
+    await trackEvent("topic_selected", { topicId: "example" });
+    await flushAnalyticsEvents();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(fetch).mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
+    expect(cancel).toHaveBeenCalledOnce();
+  });
 });

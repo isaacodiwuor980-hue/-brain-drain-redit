@@ -6,6 +6,7 @@ import { env } from "@/lib/env";
 import { getAuthSession } from "@/lib/auth-token";
 import {
   createSharedStory,
+  deleteSharedStory,
   listSharedStories,
   markSharedStoryViewed,
 } from "@/lib/api/stories";
@@ -226,12 +227,38 @@ export function useStories(ownerId?: string) {
       : previous);
   }, [activeOwner]);
 
+  const deleteStory = useCallback(async (id: string) => {
+    if (!activeOwner) throw new Error("Sign in or continue as a guest before deleting a Story.");
+    const inState = stories.find((item) => item.id === id);
+    const localMatch = inState ?? await idb.getStrict<Story>("stories", id);
+    if (!localMatch) throw new Error("Story not found.");
+    if (sharedStoriesEnabled) {
+      if (localMatch.isOwn !== true && localMatch.userId !== activeOwner) {
+        throw new Error("Only the active account's own Story can be deleted.");
+      }
+      const session = await getAuthSession();
+      if (!session?.token || session.uid !== activeOwner) {
+        throw new Error("Your sign-in changed. Sign in again before deleting this Story.");
+      }
+      await deleteSharedStory(id, session.token);
+    } else {
+      if (localMatch.userId !== activeOwner) {
+        throw new Error("Only the active account's own Story can be deleted.");
+      }
+      await idb.deleteStrict("stories", id);
+    }
+    setState((previous) => previous.ownerId === activeOwner
+      ? { ...previous, items: previous.items.filter((item) => item.id !== id) }
+      : previous);
+  }, [activeOwner, stories]);
+
   return {
     stories,
     isLoading,
     storiesError,
     isShared: sharedStoriesEnabled,
     addStory,
+    deleteStory,
     markAsViewed,
     refresh: loadStories,
   };

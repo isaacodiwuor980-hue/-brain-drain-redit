@@ -47,6 +47,7 @@ if (missing.length > 0) {
 const API = process.env.ACCEPTANCE_API_BASE!.replace(/\/$/, "");
 const SUPA = process.env.ACCEPTANCE_SUPABASE_URL!.replace(/\/$/, "");
 const ANON = process.env.ACCEPTANCE_SUPABASE_ANON_KEY!;
+const REQUEST_TIMEOUT_MS = 15_000;
 
 type Session = { label: "A" | "B"; jwt: string; userId: string };
 
@@ -60,6 +61,10 @@ function report(name: string, status: "PASS" | "FAIL" | "BLOCKED", detail: strin
   console.log(line);
 }
 
+async function cancelBody(res: Response | null | undefined): Promise<void> {
+  await res?.body?.cancel?.().catch(() => undefined);
+}
+
 async function signIn(label: "A" | "B"): Promise<Session> {
   const email = process.env[`ACCEPTANCE_USER_${label}_EMAIL`]!;
   const password = process.env[`ACCEPTANCE_USER_${label}_PASSWORD`]!;
@@ -67,6 +72,7 @@ async function signIn(label: "A" | "B"): Promise<Session> {
     method: "POST",
     headers: { apikey: ANON, "Content-Type": "application/json" },
     body: JSON.stringify({ email, password }),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`sign-in ${label} failed: ${res.status} ${await res.text()}`);
   const body = (await res.json()) as { access_token: string; user: { id: string } };
@@ -76,6 +82,7 @@ async function signIn(label: "A" | "B"): Promise<Session> {
 function api(session: Session | null, path: string, init: RequestInit = {}): Promise<Response> {
   return fetch(`${API}${path}`, {
     ...init,
+    signal: init.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     headers: {
       "Content-Type": "application/json",
       ...(session ? { Authorization: `Bearer ${session.jwt}` } : {}),
@@ -137,6 +144,7 @@ async function main(): Promise<void> {
   // AUTHZ-01: Identity must be server-mapped from the verified session, never accepted
   // from the client (AGENTS.md).
   const meA = await api(a, "/api/me");
+  await cancelBody(meA);
   report("AUTHZ-01 server-verified identity", meA.ok ? "PASS" : "FAIL", `GET /api/me as A → ${meA.status}`);
 
   // AUTHZ-02 Private visibility: only the author sees a private post in feed reads,
@@ -226,7 +234,7 @@ async function main(): Promise<void> {
       api(a, "/api/me/blocks"),
       api(b, "/api/me/blocks"),
     ]);
-    const [feedAText, feedBText, blocksAText, blocksBText] = await Promise.all([
+    const [, feedBText, blocksAText, blocksBText] = await Promise.all([
       feedA.text(),
       feedB.text(),
       blocksA.text(),
@@ -242,7 +250,8 @@ async function main(): Promise<void> {
         : "FAIL",
       `feedA=${feedA.status} feedB=${feedB.status} hiddenFromB=${String(hiddenFromBlocked)} inboundHidden=${String(inboundNotLeakedToB)}`,
     );
-    await api(a, `/api/me/blocks/${b.userId}`, { method: "DELETE" });
+    const unblock = await api(a, `/api/me/blocks/${b.userId}`, { method: "DELETE" });
+    await cancelBody(unblock);
   } else if (
     isFeatureDisabled(block, blockText) ||
     (block.status === 404 && blockText.includes("API_ROUTE_NOT_FOUND"))
@@ -307,7 +316,9 @@ async function main(): Promise<void> {
       ),
     );
     const settled = votes.every((r) => r.ok || r.status === 204 || r.status === 409);
+    await Promise.all(votes.map((r) => cancelBody(r)));
     const state = await api(b, `/api/comments/${commentId}/vote`);
+    await cancelBody(state);
     report(
       "AUTHZ-06 binary vote concurrency settles",
       settled && state.ok ? "PASS" : "FAIL",
@@ -326,15 +337,33 @@ async function main(): Promise<void> {
   }
 
   // AUTHZ-08 Signed/private media, Story & shared Brain isolation: User B cannot view User A's private media or shared brains without grants.
-  const mediaRes = await api(b, `/api/stories/users/${a.userId}`);
-  const mediaBody = await mediaRes.text();
-  if (isFeatureDisabled(mediaRes, mediaBody)) {
+  const storiesRes = await api(b, "/api/stories");
+  const storiesBody = await storiesRes.text();
+  if (isFeatureDisabled(storiesRes, storiesBody)) {
     report("AUTHZ-08 cross-account private story isolation", "BLOCKED", "shared stories interlock closed");
   } else {
+    const storyId = `acc_story_${randomUUID().replace(/-/g, "")}`;
+    const createStory = await api(a, "/api/stories", {
+      method: "POST",
+      body: JSON.stringify({
+        id: storyId,
+        type: "note",
+        content: "two-account acceptance story isolation fixture",
+      }),
+    });
+    const deleteAsOther = createStory.ok
+      ? await api(b, `/api/stories/${storyId}`, { method: "DELETE" })
+      : null;
+    await cancelBody(createStory);
+    await cancelBody(deleteAsOther);
+    if (createStory.ok) {
+      const cleanupStory = await api(a, `/api/stories/${storyId}`, { method: "DELETE" });
+      await cancelBody(cleanupStory);
+    }
     report(
       "AUTHZ-08 cross-account private story isolation",
-      mediaRes.status === 403 || mediaRes.status === 404 || mediaRes.ok ? "PASS" : "FAIL",
-      `GET stories as B → ${mediaRes.status}`,
+      storiesRes.ok && createStory.ok && (deleteAsOther?.status === 403 || deleteAsOther?.status === 404) ? "PASS" : "FAIL",
+      `GET /api/stories as B → ${storiesRes.status}, create=${createStory.status}, B delete → ${deleteAsOther?.status ?? "skipped"}`,
     );
   }
   const sharedBrainsRes = await api(b, "/api/brains/shared");
@@ -384,13 +413,29 @@ async function main(): Promise<void> {
     }
   }
 
+  const exportB = await api(b, "/api/me/export");
+  const exportBText = await exportB.text();
+  if (isFeatureDisabled(exportB, exportBText)) {
+    report("AUTHZ-09 cross-account export isolation", "BLOCKED", "accountLifecycle interlock closed");
+  } else {
+    const leaksA = exportBText.includes(a.userId) || (privateId ? exportBText.includes(privateId) : false);
+    report(
+      "AUTHZ-09 cross-account export isolation",
+      exportB.ok && !leaksA ? "PASS" : "FAIL",
+      `B GET /api/me/export → ${exportB.status} (leakedA=${String(leaksA)})`,
+    );
+  }
+
   // AUTHZ-10 Account switching + revocation: a signed-out token must be rejected.
   const signOut = await fetch(`${SUPA}/auth/v1/logout`, {
     method: "POST",
     headers: { apikey: ANON, Authorization: `Bearer ${b.jwt}` },
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
+  await cancelBody(signOut);
   if (signOut.ok || signOut.status === 204) {
     const after = await api(b, "/api/me");
+    await cancelBody(after);
     report(
       "AUTHZ-10 revoked session rejected",
       after.status === 401 ? "PASS" : "FAIL",
@@ -398,6 +443,27 @@ async function main(): Promise<void> {
     );
   } else {
     report("AUTHZ-10 revocation flow", "FAIL", `sign-out → ${signOut.status}`);
+  }
+
+  // AUTHZ-11 Mutual Match explicit consent & handshake gating: never runs/leaks
+  // without active release gates and explicit mutual_match_opt_in consent.
+  const dailyMatchesA = await api(a, "/api/matches/daily");
+  const dailyMatchesAText = await dailyMatchesA.text();
+  const handshakeA = await api(a, "/api/matches/handshake", {
+    method: "POST",
+    body: JSON.stringify({ userId: b.userId }),
+  });
+  const handshakeAText = await handshakeA.text();
+  if (isFeatureDisabled(dailyMatchesA, dailyMatchesAText) || isFeatureDisabled(handshakeA, handshakeAText)) {
+    report("AUTHZ-11 mutual match consent & handshake boundary", "BLOCKED", "mutualMatch interlock closed");
+  } else {
+    const consentRejectedSafely =
+      handshakeA.status === 403 || handshakeA.status === 404 || handshakeA.status === 409;
+    report(
+      "AUTHZ-11 mutual match consent & handshake boundary",
+      dailyMatchesA.ok && (handshakeA.ok || consentRejectedSafely) ? "PASS" : "FAIL",
+      `daily=${dailyMatchesA.status} handshake=${handshakeA.status}`,
+    );
   }
 
   console.log(`\n${passCount} passed, ${failures} failed/blocked.`);

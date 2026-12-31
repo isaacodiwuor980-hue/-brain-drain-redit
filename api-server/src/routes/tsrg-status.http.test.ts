@@ -5,7 +5,7 @@ const mock = vi.hoisted(() => ({ getOne: vi.fn(), isConfigured: vi.fn(() => true
 vi.mock("../lib/supabase", () => ({ supabase: mock }));
 import router from "./tsrg-status";
 let server: Server, base: string;
-beforeAll(async () => { const app = express(); app.use("/api", router); await new Promise<void>(resolve => { server = app.listen(0, "127.0.0.1", resolve); }); const addr = server.address(); if (!addr || typeof addr === "string") throw new Error("No port"); base = `http://127.0.0.1:${addr.port}`; });
+beforeAll(async () => { const app = express(); app.use("/api", router); await new Promise<void>((resolve, reject) => { server = app.listen(0, "127.0.0.1", (error) => (error ? reject(error) : resolve())); }); const addr = server.address(); if (!addr || typeof addr === "string") throw new Error("No port"); base = `http://127.0.0.1:${addr.port}`; });
 afterAll(async () => { await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve())); });
 describe("online TSRG status hard gate", () => {
   it("remains unavailable even when the underlying flag is enabled", async () => {
