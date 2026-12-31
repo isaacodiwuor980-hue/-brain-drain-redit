@@ -711,3 +711,10 @@ This section supersedes earlier dated status statements below where branch, data
 - Note: both unapplied files hung on an unanswered tool confirmation. Cause not established; they are the only two of the six with `DROP TRIGGER` and `REVOKE ... FROM service_role`. A reworded retry of `no_self_votes_v1` was blocked by the auto-mode permission check and nothing was applied; both source files are unchanged.
 - [x] Advisors after the window: no security errors; `rls_enabled_no_policy` (INFO, server-only tables) and leaked-password protection off (WARN, owner setting). Performance: INFO only (one unindexed FK on `post_reports.resolved_by`, unused indexes).
 - [ ] The backup/restore precondition in AGENTS.md §2 was not evidenced for this window.
+
+## 31 December 2026 — risk pass on `mindspool-completion`
+
+- [x] The API refuses a vote on the caller's own post (403 `SELF_VOTE`). This does not replace the unapplied database trigger.
+- [x] `npm audit` reports 0 vulnerabilities (`ws` updated; `glob` under `@sentry/bundler-plugins` overridden to 15). This audit had failed CI on this branch since 29 December.
+- [x] The Settings browser test now expects "Partially enabled", matching the owner-enabled shared posts.
+- [ ] Before this branch merges: post moderation is off (`postModerationOperations`, `SUPABASE_POST_MODERATION_ENABLED`, `moderation_v1`), so a reported post cannot be hidden; user blocking is off too. Owner decision.

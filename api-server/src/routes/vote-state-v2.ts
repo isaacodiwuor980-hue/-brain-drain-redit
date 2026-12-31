@@ -214,6 +214,16 @@ async function writeOwnVote(req: Request, res: Response) {
   const targetType = req.params.targetType as "post" | "comment";
   const input = parsedBody.data;
   try {
+    // Authors cannot vote on their own post. Removing a position stays allowed.
+    if (targetType === "post" && input.direction !== null) {
+      const [post] = await supabase.get<{ user_id: string }>("posts", {
+        select: "user_id", filters: { id: `eq.${parsedId.data}` }, limit: 1,
+      });
+      if (post?.user_id === req.mappedUserId) {
+        res.status(403).json({ error: "You cannot vote on your own post.", code: "SELF_VOTE" });
+        return;
+      }
+    }
     const result = await supabase.rpc<unknown>("set_weighted_reaction_two_step", {
       p_user_id: req.mappedUserId,
       p_target_type: targetType,
