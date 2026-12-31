@@ -1,10 +1,9 @@
 import { useState } from "react";
 import { useStories } from "@/hooks/use-stories";
 import { useAuth } from "@/components/auth/AuthContext";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Plus } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useDatabase } from "@/hooks/use-database";
@@ -32,7 +31,7 @@ export function ProfileNote() {
   const activeNote = stories.find(s => s.userId === user?.id && s.type === "note" && s.expiresAt > now);
 
   const handlePublishNote = async () => {
-    if (!noteContent || !user) return;
+    if (!noteContent.trim() || !user) return;
     if (isPublishing) return; // guard against rapid double-click
     setIsPublishing(true);
     try {
@@ -73,41 +72,50 @@ export function ProfileNote() {
       </button>
 
       <Dialog open={isAddingNote} onOpenChange={setIsAddingNote}>
-        <DialogContent className="max-w-sm rounded-[24px]">
-          <DialogHeader>
-            <DialogTitle>Share a Note</DialogTitle>
+        <DialogContent className="max-w-sm gap-0 rounded-[24px] p-0 overflow-hidden">
+          <DialogHeader className="border-b border-border/50 px-5 py-4">
+            <DialogTitle className="text-center text-base">New note</DialogTitle>
           </DialogHeader>
-          <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <Label>What's on your mind?</Label>
-              <Input 
-                value={noteContent} 
-                onChange={e => setNoteContent(e.target.value)} 
-                placeholder="Share a quick update..." 
+          <div className="flex flex-col items-center gap-2 px-5 pt-6">
+            <div className="relative w-full max-w-[16rem] rounded-3xl border border-border/60 bg-muted/40 px-4 py-3 shadow-sm">
+              <textarea
+                aria-label="Note text"
+                value={noteContent}
+                onChange={e => setNoteContent(e.target.value)}
+                placeholder="What's on your mind?"
                 maxLength={60}
+                rows={2}
+                autoFocus
+                className="w-full resize-none bg-transparent text-center text-base leading-snug outline-none placeholder:text-muted-foreground"
               />
+              <span aria-hidden className="absolute -bottom-2 left-1/2 h-4 w-4 -translate-x-1/2 rotate-45 border-b border-r border-border/60 bg-muted" />
             </div>
-            <div className="space-y-2">
-              <Label>Attach a Brain (Optional)</Label>
-              <Select value={selectedBrainId} onValueChange={setSelectedBrainId}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select a Brain" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">None</SelectItem>
-                  {brains.map(b => (
-                    <SelectItem key={b.id} value={b.id}>{b.title}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            <Avatar className="mt-2 h-16 w-16 border">
+              <AvatarImage src={user?.avatarUrl} alt="" />
+              <AvatarFallback className="bg-muted font-semibold">
+                {(user?.displayName || user?.username || "Me").slice(0, 2).toUpperCase()}
+              </AvatarFallback>
+            </Avatar>
+            <p className="text-xs text-muted-foreground" aria-live="polite">
+              Disappears after 24 hours · {noteContent.length}/60
+            </p>
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setIsAddingNote(false)}>Cancel</Button>
-            <Button onClick={handlePublishNote} disabled={isPublishing || !noteContent}>
-              {isPublishing ? "Sharing…" : "Share Note"}
+          <div className="space-y-3 px-5 pb-5 pt-4">
+            <Select value={selectedBrainId} onValueChange={setSelectedBrainId}>
+              <SelectTrigger aria-label="Attach a Brain (optional)" className="rounded-full">
+                <SelectValue placeholder="Attach a Brain (optional)" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">No Brain attached</SelectItem>
+                {brains.map(b => (
+                  <SelectItem key={b.id} value={b.id}>{b.title}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button className="w-full rounded-full font-semibold" onClick={handlePublishNote} disabled={isPublishing || !noteContent.trim()}>
+              {isPublishing ? "Sharing…" : "Share note"}
             </Button>
-          </DialogFooter>
+          </div>
         </DialogContent>
       </Dialog>
     </>

@@ -223,6 +223,7 @@ describe("offline cohort-sensitive comment reception", () => {
       crossSideDownvote: 0.25,
     })).toEqual({
       score: null,
+      rankingScore: 0,
       supportMass: 0,
       oppositionMass: 0,
       evidenceMass: 0,
@@ -239,4 +240,12 @@ describe("offline cohort-sensitive comment reception", () => {
     })).toThrow(RangeError);
   });
 
+});
+
+it("ranks a long record above a single upvote", () => {
+  const weights = { sameSideUpvote: 1, sameSideDownvote: 1, crossSideUpvote: 1, crossSideDownvote: 0.25 };
+  const base = scoreCommentCohorts({ commentAuthorId: "a", parentPostPosition: "agree" }, []);
+  const rank = (up: number, down: number) =>
+    scoreCommentCohortReception({ ...base, rawSameSideUpvotes: up, rawSameSideDownvotes: down }, weights).rankingScore;
+  expect(rank(99, 1)).toBeGreaterThan(rank(1, 0));
 });

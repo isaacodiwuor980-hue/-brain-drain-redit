@@ -150,7 +150,8 @@ test.describe("Settings diagnostics, accessibility persistence, Saved & Search r
 
     await page.getByRole("button", { name: /developer & diagnostics/i }).click();
     await expect(page.getByText("Local-only offline build", { exact: true })).toBeVisible();
-    await expect(page.getByText("All frozen (false)", { exact: true })).toBeVisible();
+    // Shared posts are switched on, so the summary must say so.
+    await expect(page.getByText("Partially enabled", { exact: true })).toBeVisible();
   });
 
   test("renders Saved tabs truthfully and updates Search input on query changes", async ({ page }) => {

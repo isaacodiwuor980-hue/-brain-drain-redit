@@ -19,7 +19,7 @@ describe("style-CSP migration behind report-only (M-2/E7)", () => {
     expect(
       buildCsp({ supabaseAuthOrigin: "https://x.supabase.co", frameAncestors: "'self'" }),
     ).toBe(
-      `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; media-src 'self' blob: data: https:; connect-src 'self' https://x.supabase.co; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self';`,
+      `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; media-src 'self' blob: data: https:; connect-src 'self' https://x.supabase.co https://api.pwnedpasswords.com; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self';`,
     );
   });
 

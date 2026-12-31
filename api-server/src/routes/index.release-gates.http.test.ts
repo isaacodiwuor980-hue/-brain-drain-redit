@@ -70,15 +70,6 @@ describe("central API release-gate wiring", () => {
       },
       { path: "/saved-posts", error: "Saved posts are disabled" },
       { path: "/notifications/circle", error: "Circle notifications are disabled" },
-      {
-        path: "/xp/events",
-        init: {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ action: "post_created", idempotencyKey: "post-abc-123" }),
-        },
-        error: "XP and leaderboards are disabled",
-      },
       { path: "/xp/leaderboard", error: "XP and leaderboards are disabled" },
       {
         path: "/phone/verification/request",

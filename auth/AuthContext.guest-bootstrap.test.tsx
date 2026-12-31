@@ -17,20 +17,20 @@ const f = vi.hoisted(() => ({
   initialize: vi.fn(),
   getCurrentSession: vi.fn(),
   clearLocalSession: vi.fn(),
-  signInGoogle: vi.fn(),
   signUpPassword: vi.fn(),
   getLocalProfile: vi.fn(),
   putLocalProfile: vi.fn(),
   toast: vi.fn(),
 }));
 
+// No real network calls to the breach service from tests.
+vi.mock("@/lib/leaked-password", () => ({ assertPasswordNotLeaked: vi.fn(async () => {}) }));
 vi.mock("@/lib/supabase-auth", () => ({
   supabaseAuth: {
     subscribe: f.subscribe,
     initialize: f.initialize,
     getCurrentSession: f.getCurrentSession,
     clearLocalSession: f.clearLocalSession,
-    signInWithGoogle: f.signInGoogle,
     signUpWithPassword: f.signUpPassword,
     isConfigured: () => true,
     signOut: vi.fn(),
@@ -65,11 +65,10 @@ function makeSession(id: string, displayName: string, token: string) {
 
 const aliceId = "00000000-0000-4000-8000-000000000001";
 function Probe() {
-  const { user, signIn, signUpWithEmail } = useAuth();
+  const { user, signUpWithEmail } = useAuth();
   return (
     <div>
       <div data-testid="active-user">{user?.uid ?? "signed-out"}</div>
-      <button type="button" onClick={() => void signIn()}>Sign in with Google</button>
       <button type="button" onClick={() => void signUpWithEmail("alice@example.test", "Password1!", "Alice")}>Sign up with email</button>
     </div>
   );
@@ -108,7 +107,6 @@ beforeEach(() => {
   f.clearLocalSession.mockImplementation(() => {
     f.currentSession = null;
   });
-  f.signInGoogle.mockResolvedValue(undefined);
   f.signUpPassword.mockResolvedValue(makeSession(aliceId, "Alice", "alice-token"));
   f.getLocalProfile.mockResolvedValue(null);
   f.putLocalProfile.mockResolvedValue(undefined);
@@ -182,31 +180,6 @@ describe("guest bootstrap and Supabase identity isolation", () => {
 
       expect(element.querySelector('[data-testid="active-user"]')?.textContent).toBe("guest-returning");
       expect(f.clearLocalSession).not.toHaveBeenCalled();
-    } finally {
-      await act(async () => root.unmount());
-      element.remove();
-    }
-  });
-
-  it("preserves a guest identity when Google sign-in fails before creating a session", async () => {
-    localStorage.setItem("brain-builder-guest", "guest-recoverable");
-    f.signInGoogle.mockRejectedValueOnce(new Error("OAuth popup was blocked"));
-
-    const { element, root } = await mount();
-    try {
-      expect(element.querySelector('[data-testid="active-user"]')?.textContent).toBe("guest-recoverable");
-
-      const signInButton = [...element.querySelectorAll("button")]
-        .find((button) => button.textContent?.includes("Sign in with Google"));
-      expect(signInButton).toBeTruthy();
-      await act(async () => {
-        signInButton!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-        await Promise.resolve();
-      });
-      await vi.waitFor(() => expect(f.signInGoogle).toHaveBeenCalledTimes(1));
-
-      expect(element.querySelector('[data-testid="active-user"]')?.textContent).toBe("guest-recoverable");
-      expect(localStorage.getItem("brain-builder-guest")).toBe("guest-recoverable");
     } finally {
       await act(async () => root.unmount());
       element.remove();

@@ -5,15 +5,16 @@
  * contribute. Private posts, Circle content and messages are excluded.
  * Communication vectors are derived with local string math (no AI call).
  *
- * The database RPC performs the EMA and checks explicit consent in the same
- * row update. A concurrent opt-out therefore cannot be followed by a stale
- * signal write.
+ * Consent enforcement: checks source, environment and database release flags,
+ * reads `mutual_match_opt_in`, and writes with `{ id, mutual_match_opt_in: "true" }`
+ * so a concurrent opt-out prevents the write on the same PostgREST PATCH
+ * without requiring unapplied SQL RPCs on Primary.
  *
  * Failure policy: stylometry is derived data. A failed update must never
  * fail the user's write, so every path is swallowed and logged.
  */
 
-import { computeCommunicationVector } from "../../../lib/mutual-match/communication";
+import { computeCommunicationVector, emaUpdate } from "../../../lib/mutual-match/communication";
 import { CONTENT_RELEASE_GATES } from "./content-release-gates";
 import { config } from "./config";
 import { logger } from "./logger";
@@ -37,14 +38,23 @@ async function matchingReleaseEnabled(): Promise<boolean> {
 }
 
 async function writeCommunicationSample(userId: string, incoming: number[]): Promise<void> {
-  await supabase.rpc<boolean>("record_mutual_match_comm_vector_v1", {
-    p_uid: userId,
-    p_sample: incoming,
-    p_alpha: 0.2,
+  const row = await supabase.getOne<{ comm_vector: unknown; mutual_match_opt_in: boolean }>("profiles", {
+    select: "comm_vector,mutual_match_opt_in",
+    filters: { id: "eq." + userId },
   });
+  // is_discoverable is public search visibility, not consent to derived
+  // communication analysis. Collect only after explicit mutual_match_opt_in.
+  if (!row || row.mutual_match_opt_in !== true) return;
+
+  const previous = normalizeCommVector(row.comm_vector);
+  await supabase.update(
+    "profiles",
+    { id: userId, mutual_match_opt_in: "true" },
+    { comm_vector: emaUpdate(previous, incoming) },
+  );
 }
 
-/** Records a sample from a public profile bio or public post. */
+/** Records a sample from a public profile bio or public non-Circle post. */
 export async function recordStylometry(userId: string, text: string): Promise<void> {
   if (!CONTENT_RELEASE_GATES.mutualMatch || !config.features.mutualMatchEnabled) return;
   try {

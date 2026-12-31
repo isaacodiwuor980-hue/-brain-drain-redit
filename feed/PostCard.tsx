@@ -58,9 +58,12 @@ import { useSocial } from "@/hooks/use-social";
 import { useCommunities } from "@/hooks/use-communities";
 import { useMessages } from "@/hooks/use-messages";
 import { useOnlineStatus } from "@/hooks/use-online-status";
+import { POST_TIERS } from "@/lib/post-tiers";
 import { useWeightedPostVote } from "@/hooks/use-weighted-post-vote";
+import { useRepost } from "@/hooks/use-repost";
 import { postVoteActionCopy } from "@/lib/post-vote-action-copy";
 import { hidePostLocally, reportPostLocally } from "@/lib/local-post-prefs";
+import { sendPostReport } from "@/lib/api/post-reports";
 import type { WeightedVoteDirection, WeightedVoteTier } from "@/lib/api/weighted-votes";
 import { deleteMyLocalPost } from "@/hooks/use-my-posts";
 import { TaggedText } from "./TaggedText";
@@ -114,7 +117,9 @@ export function PostCard({
   const { toast } = useToast();
   const offline = useOnlineStatus() === "offline";
   const weightedVote = useWeightedPostVote(post.id);
-  const votesEnabled = weightedVote.isAvailable && !weightedVote.isFetching && !offline;
+  const repost = useRepost(post, offline);
+  const votesEnabled =
+    weightedVote.isAvailable && !weightedVote.isFetching && !offline && post.localOnly !== true;
 
   // LEVER 1 variable-reward roll, applied only after the server confirms an
   // upvote activation (see lib/vote-reward.ts for the tier contract). The
@@ -215,6 +220,21 @@ export function PostCard({
     serviceError: weightedVote.hasServiceError,
   });
 
+  // A tap that can't vote says why; tooltips don't exist on a phone.
+  const startVote = (direction: WeightedVoteDirection) => {
+    if (votesEnabled) {
+      setPendingVoteDirection(direction);
+      return;
+    }
+    const copy = direction === "upvote" ? upvoteActionCopy : downvoteActionCopy;
+    toast({
+      title: post.localOnly ? "No voting on device-only posts" : copy.label,
+      description: post.localOnly
+        ? "Only you can see this post, and people can't vote on their own posts."
+        : copy.title,
+    });
+  };
+
   const isBookmarked = isSaved(post.id);
 
   const postShareUrl = `${window.location.origin}/?postId=${encodeURIComponent(post.id)}`;
@@ -300,8 +320,10 @@ export function PostCard({
       } else {
         toast({ title: "Couldn't hide post", description: "Please try again.", variant: "destructive" });
       }
+    } else if (post.localOnly !== true && await sendPostReport(post.id, currentUserId)) {
+      toast({ title: "Report sent", description: "A moderator will review this post." });
     } else {
-      // Report post — store the report locally for now.
+      // Not sent: keep a note here and say so plainly.
       const result = reportPostLocally(post.id);
       if (!result.ok) {
         toast({ title: "Couldn't report post", description: "Please try again.", variant: "destructive" });
@@ -521,10 +543,10 @@ export function PostCard({
 
           <div className="flex-1 min-w-0 pb-1">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center flex-wrap gap-x-1.5 gap-y-0.5 min-w-0">
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0">
                 <button
                   type="button"
-                  className="font-bold text-[15px] leading-5 text-foreground hover:underline cursor-pointer truncate tracking-tight text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                  className="font-bold text-[15px] leading-5 text-foreground hover:underline cursor-pointer max-w-full truncate tracking-tight text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
                   onClick={navigateToProfile}
                 >
                   {authorName}
@@ -580,8 +602,12 @@ export function PostCard({
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="rounded-xl border-border/50">
+                  <DropdownMenuItem onClick={() => void handleToggleBookmark()}>
+                    <Bookmark className={`w-4 h-4 mr-2 ${isBookmarked ? "fill-current text-amber-500" : ""}`} />
+                    {isBookmarked ? "Remove from saved" : "Save post"}
+                  </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => setIsSaveModalOpen(true)}>
-                    <Bookmark className="w-4 h-4 mr-2" /> Save Post
+                    <Bookmark className="w-4 h-4 mr-2" /> Save to collection
                   </DropdownMenuItem>
                   {canDeleteLocalPost && (
                     <>
@@ -705,6 +731,23 @@ export function PostCard({
                       <TaggedText text={post.title} mentions={post.mentions} />
                     </h3>
                   )}
+                  {post.tags && post.tags.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pb-1">
+                      {post.tags.map((tag) => (
+                        <button
+                          key={tag}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setLocation(`/search?q=${encodeURIComponent(tag)}`);
+                          }}
+                          className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+                        >
+                          {tag}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <p className="whitespace-pre-wrap text-[15px] leading-[1.48] text-foreground/95 break-words font-normal tracking-normal">
                     <TaggedText text={post.content} mentions={post.mentions} />
                   </p>
@@ -809,7 +852,7 @@ export function PostCard({
               )}
 
               {post.mediaUrls && post.mediaUrls.length > 0 && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2.5">
+                <div className={`grid grid-cols-1 gap-2 mt-2.5 ${post.mediaUrls.length > 1 ? "sm:grid-cols-2" : ""}`}>
                   {post.mediaUrls.map((url, i) => (
                     <button
                       key={i}
@@ -823,7 +866,7 @@ export function PostCard({
                         alt="Post attachment"
                         loading="lazy"
                         decoding="async"
-                        className="object-cover w-full h-48 sm:h-64 block"
+                        className={`w-full block ${post.mediaUrls!.length > 1 ? "object-cover h-48 sm:h-64" : "object-contain max-h-[70vh] bg-muted"}`}
                       />
                     </button>
                   ))}
@@ -855,13 +898,10 @@ export function PostCard({
                 </button>
               )}
 
-              {((post.communityName && post.postType !== "question" && post.postType !== "answer") ||
-                (post.tags && post.tags.length > 0) ||
-                (post.postType && post.postType === "post")) && (
+              {/* Questions and answers already show their Circle above. */}
+              {post.postType !== "question" && post.postType !== "answer" && (post.communityName || post.postType === "post") && (
                 <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                   {post.communityName &&
-                    post.postType !== "question" &&
-                    post.postType !== "answer" &&
                     (post.communityId ? (
                       <button
                         type="button"
@@ -878,21 +918,6 @@ export function PostCard({
                         c/{post.communityName}
                       </span>
                     ))}
-                  {post.tags &&
-                    post.tags.length > 0 &&
-                    post.tags.map((tag) => (
-                      <button
-                        key={tag}
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setLocation(`/search?q=${encodeURIComponent(tag)}`);
-                        }}
-                        className="inline-flex items-center rounded-full bg-muted hover:bg-muted/80 px-2 py-0.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        #{tag}
-                      </button>
-                    ))}
                   {post.postType && post.postType === "post" && (
                     <Badge
                       variant="outline"
@@ -905,18 +930,16 @@ export function PostCard({
               )}
             </div>
 
-            <div className="flex items-center justify-between sm:justify-start sm:gap-4 mt-3 text-muted-foreground pt-1 flex-wrap">
+            <div className="flex items-center justify-between sm:justify-start sm:gap-4 mt-3 text-muted-foreground pt-1">
               <Button
                 variant="ghost"
                 size="sm"
                 aria-label={upvoteActionCopy.label}
                 aria-pressed={isUpvoted}
-                disabled={!votesEnabled || offline}
+                aria-disabled={!votesEnabled || undefined}
                 title={upvoteActionCopy.title}
                 className={`gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation ${isUpvoted ? "text-rose-500 bg-rose-500/10" : "text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10"}`}
-                onClick={() => {
-                  setPendingVoteDirection("upvote");
-                }}
+                onClick={() => startVote("upvote")}
               >
                 <ArrowBigUp className={`w-4 h-4 ${isUpvoted ? "fill-current" : ""}`} />
               </Button>
@@ -926,12 +949,10 @@ export function PostCard({
                 size="sm"
                 aria-label={downvoteActionCopy.label}
                 aria-pressed={isDownvoted}
-                disabled={!votesEnabled || offline}
+                aria-disabled={!votesEnabled || undefined}
                 title={downvoteActionCopy.title}
                 className={`gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation ${isDownvoted ? "text-red-400 bg-red-400/10" : "text-muted-foreground hover:text-red-400 hover:bg-red-400/10"}`}
-                onClick={() => {
-                  setPendingVoteDirection("downvote");
-                }}
+                onClick={() => startVote("downvote")}
               >
                 <ArrowBigDown className={`w-4 h-4 ${isDownvoted ? "fill-current" : ""}`} />
               </Button>
@@ -977,32 +998,20 @@ export function PostCard({
               <Button
                 variant="ghost"
                 size="sm"
-                aria-label="Reposting temporarily unavailable"
-                disabled
-                title="Reposting remains disabled until a dedicated server-side repost transaction is released."
-                className="gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation text-muted-foreground hover:text-emerald-500 hover:bg-emerald-500/10"
+                aria-label={repost.reposted ? "Undo repost" : "Repost"}
+                aria-pressed={repost.reposted}
+                aria-disabled={!repost.available || undefined}
+                disabled={repost.busy}
+                onClick={() => {
+                  triggerHaptic("selection");
+                  void repost.toggle();
+                }}
+                className={`gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation ${repost.reposted ? "text-emerald-500 bg-emerald-500/10" : "text-muted-foreground hover:text-emerald-500 hover:bg-emerald-500/10"}`}
               >
                 <Repeat className="w-4 h-4" aria-hidden />
-                <span className="text-[13px] font-normal tabular-nums">
-                  {post.repostCount || post.reactions?.repost || 0}
-                </span>
-              </Button>
-
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-label={isBookmarked ? "Remove bookmark" : "Save post"}
-                aria-pressed={isBookmarked}
-                className={`gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation ${isBookmarked ? "text-amber-500 bg-amber-500/10" : "text-muted-foreground hover:text-amber-500 hover:bg-amber-500/10"}`}
-                onClick={() => {
-                  triggerHaptic("medium");
-                  handleToggleBookmark();
-                }}
-              >
-                <Bookmark
-                  className={`w-4 h-4 ${isBookmarked ? "fill-current text-amber-500" : ""}`}
-                  aria-hidden
-                />
+                {repost.count > 0 && (
+                  <span className="text-[13px] font-normal tabular-nums">{repost.count}</span>
+                )}
               </Button>
 
               <DropdownMenu>
@@ -1014,7 +1023,7 @@ export function PostCard({
                     aria-haspopup="menu"
                     className="gap-1.5 h-8 px-2 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation text-muted-foreground hover:text-sky-500 hover:bg-sky-500/10"
                   >
-                    <MoreHorizontal className="w-4 h-4" aria-hidden />
+                    <Share className="w-4 h-4" aria-hidden />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="rounded-xl border-border/50">
@@ -1032,9 +1041,6 @@ export function PostCard({
                     }}
                   >
                     <Send className="w-4 h-4 mr-2" /> Share to…
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => setIsSaveModalOpen(true)}>
-                    <Bookmark className="w-4 h-4 mr-2" /> Save to Collection
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -1086,8 +1092,12 @@ export function PostCard({
                 }
                 onClick={async () => {
                   try {
+                    // Switching sides: keep the dialog open so the new weight
+                    // can be chosen right away.
+                    const switching =
+                      pendingVoteDirection !== weightedVote.state?.reaction?.direction;
                     await weightedVote.submit({ direction: null, tier: null });
-                    setPendingVoteDirection(null);
+                    if (!switching) setPendingVoteDirection(null);
                   } catch {
                     // The hook reports the server-confirmed failure.
                   }
@@ -1098,14 +1108,7 @@ export function PostCard({
             </div>
           ) : (
             <div className="space-y-2">
-              {(
-                [
-                  ["mouth", "Mouth", "Lightest-weight signal"],
-                  ["lunch", "Lunch", "Moderate-weight signal"],
-                  ["house", "House", "Strong-weight signal"],
-                  ["life", "Life", "Highest-weight signal"],
-                ] as const
-              ).map(([tier, label, description]) => (
+              {POST_TIERS.map(({ tier, label, description, shown }) => (
                 <Button
                   key={tier}
                   className="w-full h-auto justify-between py-3"
@@ -1126,6 +1129,9 @@ export function PostCard({
                         triggerHaptic("light");
                       }
                       setPendingVoteDirection(null);
+                      // Join the discussion: the server puts people who voted
+                      // the other way near the top, without saying who they are.
+                      setIsCommentsOpen(true);
                     } catch {
                       // The hook reports the server-confirmed failure.
                     }
@@ -1135,7 +1141,7 @@ export function PostCard({
                     <span className="font-semibold">{label}</span>
                     <span className="text-xs text-muted-foreground">{description}</span>
                   </span>
-                  <span className="text-xs text-muted-foreground capitalize">{tier}</span>
+                  <span className="text-xs text-muted-foreground" aria-label={`weight ${shown}`}>{shown}</span>
                 </Button>
               ))}
             </div>

@@ -378,7 +378,7 @@ describe("Comments & Circles UI regression fixes", () => {
     });
 
     const trigger = Array.from(container.querySelectorAll("button")).find((b) =>
-      b.textContent?.includes("Create"),
+      b.textContent?.includes("New Circle"),
     ) as HTMLButtonElement;
     await act(async () => {
       trigger.click();

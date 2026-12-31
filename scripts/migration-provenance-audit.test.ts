@@ -2,6 +2,34 @@ import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { buildMigrationProvenanceReport } from "./migration-provenance-audit.mjs";
 
+// Source-only on Primary (reemwkxwtchqsjjmtjuh) until the owner's reviewed
+// migration window (AGENTS.md). Remove each name once Primary records it.
+const PENDING_PRIMARY_2026 = [
+  "20261225090000_mutual_followers_v1.sql",
+  "20261225110000_comment_source_votes_v1.sql",
+  "20261227090000_no_self_votes_v1.sql",
+  "20261227093000_xp_awarded_by_database_v1.sql",
+  "20261227095000_messaging_respects_blocks_v1.sql",
+  "20261229090000_match_preferences_v1.sql",
+];
+
+// Staging (gscuwaoyipuujkbvdefr) snapshot predates the 2026-12-25..29 work
+// and is inactive / marked for owner deletion.
+const PENDING_STAGING_2026 = [
+  "20261225090000_mutual_followers_v1.sql",
+  "20261225100000_profile_label_settings_v1.sql",
+  "20261225110000_comment_source_votes_v1.sql",
+  "20261227090000_no_self_votes_v1.sql",
+  "20261227091000_personality_results_v1.sql",
+  "20261227092000_post_reports_v1.sql",
+  "20261227093000_xp_awarded_by_database_v1.sql",
+  "20261227095000_messaging_respects_blocks_v1.sql",
+  "20261228111211_mutual_match_candidates_v2.sql",
+  "20261228111229_handshake_trust_limits_v1.sql",
+  "20261229090000_match_preferences_v1.sql",
+  "20261229091000_publish_public_posts_v1.sql",
+];
+
 describe("offline migration provenance audit", () => {
   it("classifies active filenames, version/name drift, archive matches, ledger-only rows and duplicates", async () => {
     const report = await buildMigrationProvenanceReport(
@@ -48,7 +76,7 @@ describe("offline migration provenance audit", () => {
       readFile(new URL("../docs/audit-artifacts/supabase-staging-migrations-2026-12-22.json", import.meta.url), "utf8").then(JSON.parse),
     ]);
     const report = await buildMigrationProvenanceReport(primary, staging);
-    expect(report.repository.fileCount).toBe(100);
+    expect(report.repository.fileCount).toBe(110);
     expect(report.primaryHistoryArchive.fileCount).toBe(12);
     expect(report.projects[0].counts).toMatchObject({
       exact_filename_match: 7,
@@ -71,46 +99,43 @@ describe("offline migration provenance audit", () => {
       totalLedgerEntries: 37,
       resolvedCount: 37,
       unresolvedCount: 0,
-      missingFromEnvironmentCount: 76,
+      missingFromEnvironmentCount: 86,
     });
     expect(report.projects[1].provenanceResolution).toMatchObject({
       totalLedgerEntries: 83,
       resolvedCount: 83,
       unresolvedCount: 0,
-      missingFromEnvironmentCount: 17,
+      missingFromEnvironmentCount: 27,
     });
   });
 
-  it("reconciles the post-upgrade 2026-12-29 primary and 2026-12-25 staging snapshots with zero unresolved records", async () => {
-    const [pkg, primary20261229, staging20261225] = await Promise.all([
+  it("reconciles the live 2026-12-31 primary and 2026-12-25 staging snapshots with zero unresolved records", async () => {
+    const [pkg, primary20261231, staging20261225] = await Promise.all([
       readFile(new URL("../package.json", import.meta.url), "utf8").then(JSON.parse),
-      readFile(new URL("../docs/audit-artifacts/supabase-primary-migrations-2026-12-29.json", import.meta.url), "utf8").then(JSON.parse),
+      readFile(new URL("../docs/audit-artifacts/supabase-primary-migrations-2026-12-31.json", import.meta.url), "utf8").then(JSON.parse),
       readFile(new URL("../docs/audit-artifacts/supabase-staging-migrations-2026-12-25.json", import.meta.url), "utf8").then(JSON.parse),
     ]);
-    expect(pkg.scripts["audit:migration-provenance"]).toContain("docs/audit-artifacts/supabase-primary-migrations-2026-12-29.json");
+    expect(pkg.scripts["audit:migration-provenance"]).toContain("docs/audit-artifacts/supabase-primary-migrations-2026-12-31.json");
     expect(pkg.scripts["audit:migration-provenance"]).toContain("docs/audit-artifacts/supabase-staging-migrations-2026-12-25.json");
-    const report = await buildMigrationProvenanceReport(primary20261229, staging20261225);
+    const report = await buildMigrationProvenanceReport(primary20261231, staging20261225);
     expect(report.projects[0].duplicateLedgerVersions).toEqual([]);
     expect(report.projects[0].provenanceResolution).toMatchObject({
-      totalLedgerEntries: 80,
-      resolvedCount: 80,
+      totalLedgerEntries: 84,
+      resolvedCount: 84,
       unresolvedCount: 0,
-      missingFromEnvironmentCount: 39,
+      missingFromEnvironmentCount: 45,
     });
     expect(
       report.projects[0].provenanceResolution.missingFromEnvironment.filter(
         (file: string) => /^2026/.test(file) || (/^00(3[9]|[456]\d)_/.test(file) && !/^004[45]_/.test(file)),
       ),
-    ).toEqual([]);
+    ).toEqual(PENDING_PRIMARY_2026);
     expect(report.projects[1].provenanceResolution).toMatchObject({
       totalLedgerEntries: 102,
       resolvedCount: 102,
       unresolvedCount: 0,
-      missingFromEnvironmentCount: 2,
-      missingFromEnvironment: [
-        "20261228111211_mutual_match_candidates_v2.sql",
-        "20261228111229_handshake_trust_limits_v1.sql",
-      ],
+      missingFromEnvironmentCount: PENDING_STAGING_2026.length,
+      missingFromEnvironment: PENDING_STAGING_2026,
     });
   });
 

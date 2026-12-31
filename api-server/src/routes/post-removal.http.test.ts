@@ -17,7 +17,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock("../lib/content-release-gates", () => ({
   CONTENT_RELEASE_GATES: {
-    get postModerationOperations() {
+    get ownPostRemoval() {
       return state.sourceGate;
     },
   },

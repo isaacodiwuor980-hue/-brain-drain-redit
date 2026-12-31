@@ -10,6 +10,8 @@ describe("Circle platform source-owned release interlocks", () => {
       moderationQueue: false,
       communityContent: false,
       chatSearchBadges: false,
+      polls: false,
+      subCircles: false,
     });
   });
 });

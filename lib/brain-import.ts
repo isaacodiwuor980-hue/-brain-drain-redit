@@ -62,8 +62,8 @@ export function validateBrainImport(json: unknown): BrainImportFile {
     if (!brainIds.has(node.brain_id)) {
       throw new Error(`Node "${node.id}" refers to missing Brain "${node.brain_id}".`);
     }
-    if (!isString(node.node_type) || !node.node_type.trim()) {
-      throw new Error(`Node "${node.id}" has no type.`);
+    if (node.node_type !== "question" && node.node_type !== "outcome") {
+      throw new Error(`Node "${node.id}" has an unknown type.`);
     }
     nodeIds.add(node.id);
     const ids = nodeIdsByBrain.get(node.brain_id) ?? new Set<string>();

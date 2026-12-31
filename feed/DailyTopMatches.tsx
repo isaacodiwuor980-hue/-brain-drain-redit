@@ -3,6 +3,8 @@ import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { useConfirmMutualHelp, useDailyMatches, type DailyMatch } from "@/hooks/use-matches";
 import { useToast } from "@/hooks/use-toast";
+import { env } from "@/lib/env";
+import { useFollowingUsers, useFollowUser, useUnfollowUser } from "@/hooks/use-discover";
 
 /**
  * HomeFeed "Daily Top Mutual Matches Nearby" (Phase 3, mutual matching).
@@ -97,6 +99,37 @@ function ConfirmControl({
   );
 }
 
+/** One-way follow, separate from the two-sided help request. Hidden while following is off. */
+function FollowControl({
+  userId,
+  onToast,
+}: {
+  userId: string;
+  onToast: (title: string, description: string) => void;
+}) {
+  const follow = useFollowUser();
+  const unfollow = useUnfollowUser();
+  const following = useFollowingUsers();
+  if (!follow.isFeatureEnabled) return null;
+  const isFollowing = following.data?.some((user) => user.id === userId) ?? false;
+  const action = isFollowing ? unfollow : follow;
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      aria-pressed={isFollowing}
+      disabled={action.isPending || following.isLoading}
+      onClick={() =>
+        action.mutate(userId, {
+          onError: (error: Error) => onToast("Could not update follow", error.message),
+        })
+      }
+    >
+      {isFollowing ? "Following" : "Follow"}
+    </Button>
+  );
+}
+
 export function DailyTopMatches() {
   const { data: matches } = useDailyMatches(5);
   const confirm = useConfirmMutualHelp();
@@ -153,6 +186,13 @@ export function DailyTopMatches() {
               </ul>
             )}
 
+            {(match.youGet?.length || match.theyGet?.length) ? (
+              <dl className="text-xs grid grid-cols-[auto_1fr] gap-x-2">
+                {match.youGet?.length ? (<><dt className="font-semibold">You get</dt><dd>{match.youGet.join(", ").replaceAll("_", " ")}</dd></>) : null}
+                {match.theyGet?.length ? (<><dt className="font-semibold">They get</dt><dd>{match.theyGet.join(", ").replaceAll("_", " ")}</dd></>) : null}
+              </dl>
+            ) : null}
+
             {match.matchedTags.length > 0 && (
               <div className="flex items-center gap-1.5 flex-wrap">
                 {match.matchedTags.slice(0, 4).map((tag) => (
@@ -163,7 +203,13 @@ export function DailyTopMatches() {
               </div>
             )}
 
-            <div className="flex justify-end pt-1">
+            <div className="flex justify-end gap-2 pt-1">
+              {env.apiEnabled && env.features.followingFeed && (
+                <FollowControl
+                  userId={match.userId}
+                  onToast={(title, description) => toast({ title, description, variant: "destructive" })}
+                />
+              )}
               <ConfirmControl
                 match={match}
                 confirm={confirm}

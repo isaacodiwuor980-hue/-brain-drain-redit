@@ -37,6 +37,7 @@ vi.mock("@/lib/db", () => ({
       if (store === "posts") return m.posts;
       return [];
     }),
+    getAll: vi.fn(async (store: string) => (store === "posts" ? m.posts : [])),
     putStrict: vi.fn(async () => {}),
     get: vi.fn(async () => undefined),
     put: vi.fn(async () => {}),

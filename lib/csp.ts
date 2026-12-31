@@ -28,7 +28,7 @@ export interface CspOptions {
 
 /** The current enforced policy — MUST stay identical until the E7 flip. */
 export function buildCsp(opts: Omit<CspOptions, "nonce">): string {
-  return `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; media-src 'self' blob: data: https:; connect-src 'self' ${opts.supabaseAuthOrigin}; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors ${opts.frameAncestors};`;
+  return `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; media-src 'self' blob: data: https:; connect-src 'self' ${opts.supabaseAuthOrigin}${opts.supabaseAuthOrigin ? " https://api.pwnedpasswords.com" : ""}; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors ${opts.frameAncestors};`;
 }
 
 /**

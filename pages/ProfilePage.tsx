@@ -154,14 +154,6 @@ export function ProfilePage() {
       setLocation("/search?tab=people");
       return;
     }
-    if (actionName === "Invite Others") {
-      toast({
-        title: "Public profile sharing unavailable",
-        description:
-          "Profile lookup is not enabled for other accounts yet, so this profile cannot be shared as a public page.",
-      });
-      return;
-    }
     if (actionName === "View Activity Details") {
       toast({ title: "Activity details", description: "Full activity timeline is shown below." });
       return;
@@ -528,15 +520,6 @@ export function ProfilePage() {
                 </Button>
               </>
             )}
-
-            <Button
-              variant="outline"
-              size="icon"
-              className="rounded-full shrink-0 w-8 h-8 cursor-pointer"
-              onClick={() => handleAction("Invite Others")}
-            >
-              <UserPlus className="w-4 h-4" />
-            </Button>
           </div>
         </div>{" "}
       </div>

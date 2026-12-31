@@ -1,10 +1,21 @@
-> **Historical design snapshot (December 2026).** Current implementation and release status are recorded in `PROGRESS.md` and `docs/PRIMARY_STAGING_RELEASE_GAP_2026-12-13.md`. Live TSRG, shared feed and Brain collaboration remain release-gated. This document is not deployment approval or authorization to apply a proposal migration.
+# Which ranking files are live
 
-# TSRG feed experiment
+The app ranks with these only:
 
-**Current branch status:** live TSRG and behavioral ranking are hard-disabled regardless of `VITE_EXPERIMENTAL_TSRG_FEED` or client/server availability flags. The app uses a chronological fallback for supplied posts; malformed timestamps are excluded. The legacy Following endpoint is paused pending verified identity and graph provenance. The legacy client-side Wilson/age ordering helper has been removed; no client component computes TSRG scores. The mounted Following v2 route is hard-disabled irrespective of flags; its prototype is retained only for synthetic tests. See `FEED_PROGRESS_LOG.md` for current limitations and evidence.
+| File | Role |
+| --- | --- |
+| `live-v1.ts` | Feed ranking |
+| `weighted-agreement.ts` | Vote weighting and confidence |
+| `voter-standing.ts` | Weight of one account's vote |
+| `coordination-detector.ts` | Brigade and ring detection |
+| `coordination-state.ts` | Reading the stored flags |
+| `index.ts` | Server utilities (rate maths, brigade statistics) |
 
-**Production design contract (10 December 2026):** read `docs/TSRG_PRODUCTION_ARCHITECTURE_AND_GATES_2026-12-10.md` before changing ranking, pagination, allocation, exposure, anti-abuse or authorization. The Wilson-style calculation over fractional, self-selected and potentially correlated commitment mass is a ranking heuristic, not a valid binomial confidence interval or calibrated truth probability. The 70/15/10/5 helper remains offline-only; no live feed release is approved.
+Tier weights are in `../post-tiers.ts`.
+
+Every other file is an experiment or an earlier version with its own tests.
+Their formulas and weights differ from the live ones. Do not copy from them,
+and do not assume a change there affects what anyone sees.
 
 **Online runtime decision (9 December 2026):** TSRG computation is server-authoritative. The mobile/web client must not import this ranking library, download TSRG datasets, persist vote/cohort aggregates, or compute ranking scores locally. Synthetic fixtures and pure scorer functions are for CI/backend validation only; they do not run on users' phones. The mounted server feed route imports `rankLiveTsrgWindow`, but both shared-feed and live-TSRG source interlocks remain false. That prototype currently ranks one bounded cursor window rather than a globally stable feed; see `docs/TSRG_ONLINE_RUNTIME_ARCHITECTURE_2026-12-09.md` before any server-side activation.
 

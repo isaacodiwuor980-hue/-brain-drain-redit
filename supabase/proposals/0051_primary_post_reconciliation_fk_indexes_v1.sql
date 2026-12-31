@@ -1,3 +1,5 @@
+-- Recovered on 2026-12-26 from the ledger of the main project (BRAIN DRAIN REDIT), where it was
+-- already applied without being committed. Kept here as a record; do not re-run without review.
 -- Proposal only: add leading-column indexes for the 4 foreign-key columns
 -- introduced by 0058 and 20261213133000 when applied after Primary's earlier
 -- 20261213133157_index_missing_fk_columns run (`reemwkxwtchqsjjmtjuh`).

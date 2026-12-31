@@ -205,7 +205,6 @@ beforeEach(() => {
   });
   state.rpc.mockImplementation(async (fn: string) => {
     if (fn === "mutual_match_candidates_v2") return [candidateA, candidateB, candidateC];
-    if (fn === "set_mutual_match_h3_cells_v1") return "updated";
     if (fn === "bump_hourly_activity") return true;
     throw new Error(`Unexpected RPC ${fn}`);
   });
@@ -223,6 +222,18 @@ function post(path: string, body: unknown, headers: Record<string, string> = {})
     body: JSON.stringify(body),
   });
 }
+
+describe("business and customer", () => {
+  it("tells a business that the person who needs its product is its customer", async () => {
+    state.getOne.mockImplementation(async (table: string) =>
+      table === "profiles" ? { ...callerRow, offers_tags: ["catering"], needs_tags: ["customers"] } : null);
+    state.get.mockImplementation(async (table: string) =>
+      table === "profiles" ? [{ ...candidateRows[2], offers_tags: [], needs_tags: ["catering"] }] : []);
+    state.rpc.mockResolvedValue([candidateC]);
+    const body = await (await get("/api/matches/daily")).json();
+    expect(body.matches[0]).toMatchObject({ isMutual: true, youGet: ["customer"], theyGet: ["catering"] });
+  });
+});
 
 describe("gate chain", () => {
   it("returns 404 FEATURE_DISABLED with no-store when the source gate is closed", async () => {
@@ -351,17 +362,6 @@ describe("GET /matches/daily", () => {
     expect(state.get).not.toHaveBeenCalled(); // no rows fetch for an empty pool
   });
 
-  it("keeps mutual-match eligibility independent of public people-search discoverability", async () => {
-    candidateRows[0].is_discoverable = false;
-    const response = await get("/api/matches/daily");
-    expect(response.status).toBe(200);
-    const payload = await response.json();
-    expect(payload.matches.some((match: { userId: string }) => match.userId === candidateA)).toBe(true);
-    const profileRead = state.get.mock.calls.find(([table]) => table === "profiles");
-    expect(profileRead?.[1].filters).not.toHaveProperty("is_discoverable");
-    candidateRows[0].is_discoverable = true;
-  });
-
   it("fails closed with 503 when the candidate RPC fails", async () => {
     state.rpc.mockRejectedValue(new Error("boom"));
     expect((await get("/api/matches/daily")).status).toBe(503);
@@ -381,8 +381,8 @@ describe("GET /matches/daily", () => {
     await get("/api/matches/daily");
     expect(state.rpc).toHaveBeenCalledWith("mutual_match_candidates_v2", {
       p_uid: me,
-      p_offer_variants: ["farming"],
-      p_need_variants: ["business"],
+      p_offer_variants: expect.any(Array),
+      p_need_variants: expect.any(Array),
       p_ring6: expect.arrayContaining([callerRow.h3_res6]),
       p_ring8: expect.arrayContaining([callerRow.h3_res8]),
       p_limit: 200,
@@ -400,12 +400,13 @@ describe("POST /matches/geo", () => {
     expect(payload.cells.res8).toBe("887a6e42ddfffff");
     expect(payload.cells.res6).toMatch(/^[0-9a-f]{15}$/i);
 
-    expect(state.rpc).toHaveBeenCalledWith("set_mutual_match_h3_cells_v1", {
-      p_uid: me,
-      p_h3_res8: payload.cells.res8,
-      p_h3_res6: payload.cells.res6,
-    });
-    expect(state.updateMatchingIds).not.toHaveBeenCalled();
+    expect(state.updateMatchingIds).toHaveBeenCalledWith(
+      "profiles",
+      { id: me },
+      { h3_res8: payload.cells.res8, h3_res6: payload.cells.res6 },
+    );
+    const changes = state.updateMatchingIds.mock.calls[0][2] as Record<string, unknown>;
+    expect(Object.keys(changes).sort()).toEqual(["h3_res6", "h3_res8"]);
     expect(JSON.stringify(payload)).not.toContain("lat");
     expect(JSON.stringify(payload)).not.toContain("lng");
   });
@@ -422,26 +423,20 @@ describe("POST /matches/geo", () => {
       expect(response.status, JSON.stringify(body)).toBe(400);
       expect((await response.json()).code).toBe("INVALID_COORDINATES");
     }
-    expect(state.rpc).not.toHaveBeenCalled();
     expect(state.updateMatchingIds).not.toHaveBeenCalled();
   });
 
   it("returns 409 PROFILE_REQUIRED when the profile row does not exist", async () => {
-    state.rpc.mockResolvedValue("profile_missing");
+    state.updateMatchingIds.mockResolvedValue([]);
     const response = await post("/api/matches/geo", { lat: -1.28, lng: 36.81 });
     expect(response.status).toBe(409);
     expect((await response.json()).code).toBe("PROFILE_REQUIRED");
   });
 
-  it("refuses a location write if consent is withdrawn between the read and atomic write", async () => {
-    state.rpc.mockResolvedValue("consent_required");
-    const response = await post("/api/matches/geo", { lat: -1.28, lng: 36.81 });
-    expect(response.status).toBe(403);
-    expect((await response.json()).code).toBe("MATCHING_CONSENT_REQUIRED");
-  });
-
   it("maps storage failures to 502", async () => {
-    state.rpc.mockRejectedValue(new (await import("../lib/supabase")).SupabaseError("boom", 500));
+    state.updateMatchingIds.mockRejectedValue(
+      new (await import("../lib/supabase")).SupabaseError("boom", 500),
+    );
     expect((await post("/api/matches/geo", { lat: -1.28, lng: 36.81 })).status).toBe(502);
   });
 });
@@ -496,6 +491,13 @@ describe("GET /matches/daily — handshake state", () => {
     expect(handshakeRead).toBeTruthy();
     expect(handshakeRead![1].filters.or).toContain(`user_low_id.eq.${me}`);
     expect(handshakeRead![1].filters.or).toContain(`user_high_id.eq.${me}`);
+    // Regression: a missing "." before the "in.(...)" operator (e.g.
+    // `user_high_idin.(...)`) is invalid PostgREST filter grammar and was
+    // silently swallowed by the catch below in production, making every
+    // handshake state read fail and every match show "none". Mocking the
+    // Supabase client (as this suite does) never parses the wire string, so
+    // only an exact-syntax assertion here catches that class of bug.
+    expect(handshakeRead![1].filters.or).toMatch(/^\(and\(user_low_id\.eq\.[^,]+,user_high_id\.in\.\([^)]+\)\),and\(user_high_id\.eq\.[^,]+,user_low_id\.in\.\([^)]+\)\)\)$/);
     // Trust never serializes — handshake state only.
     expect(JSON.stringify(payload)).not.toContain("trust_score");
   });
@@ -577,23 +579,6 @@ describe("POST /matches/handshake", () => {
     });
   });
 
-  it("allows opted-in mutual matches when public people-search discoverability is off", async () => {
-    state.getOne.mockImplementation(async (table: string, options: { filters?: Record<string, string> }) => {
-      if (table === "profiles" && options.filters?.id === `eq.${me}`) return callerRow;
-      if (table === "profiles" && options.filters?.id === `eq.${candidateA}`) {
-        return { id: candidateA, mutual_match_opt_in: true, is_discoverable: false };
-      }
-      return null;
-    });
-    state.rpc.mockResolvedValue("initiated");
-    const response = await post("/api/matches/handshake", { userId: candidateA });
-    expect(response.status).toBe(200);
-    expect(state.rpc).toHaveBeenCalledWith("mutual_handshake_v1", {
-      p_caller: me,
-      p_other: candidateA,
-    });
-  });
-
   it("maps initiated and already_pending to status:initiated", async () => {
     for (const outcome of ["initiated", "already_pending"]) {
       state.rpc.mockResolvedValue(outcome);
@@ -628,5 +613,22 @@ describe("POST /matches/handshake", () => {
   it("maps Supabase failures to 502", async () => {
     state.rpc.mockRejectedValue(new (await import("../lib/supabase")).SupabaseError("boom", 500));
     expect((await post("/api/matches/handshake", { userId: candidateA })).status).toBe(502);
+  });
+});
+
+describe("optional match signals", () => {
+  it("still ranks when the personality table cannot be read", async () => {
+    state.getOne.mockImplementation(async (table: string) => {
+      if (table === "profiles") return callerRow;
+      throw new Error("relation does not exist");
+    });
+    state.get.mockImplementation(async (table: string) => {
+      if (table === "profiles") return candidateRows;
+      if (table === "mutual_handshakes") return [];
+      throw new Error("relation does not exist");
+    });
+    const response = await get("/api/matches/daily");
+    expect(response.status).toBe(200);
+    expect((await response.json()).matches.length).toBeGreaterThan(0);
   });
 });

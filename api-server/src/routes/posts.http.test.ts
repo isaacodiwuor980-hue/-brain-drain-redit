@@ -79,8 +79,11 @@ beforeEach(() => {
   state.mutualMatch = false;
   state.mutualMatchOptIn = true;
   state.update.mockResolvedValue(undefined);
-  state.getOne.mockImplementation(async (table: string) => {
-    if (table === "server_feature_flags") return { enabled: state.dbFlag };
+  state.getOne.mockImplementation(async (table: string, query?: { filters?: { name?: string } }) => {
+    if (table === "server_feature_flags") {
+      if (query?.filters?.name === "eq.mutual_match_v1") return { enabled: state.mutualMatch };
+      return { enabled: state.dbFlag };
+    }
     if (table === "profiles") return { comm_vector: null, mutual_match_opt_in: state.mutualMatchOptIn };
     return null;
   });
@@ -222,14 +225,12 @@ describe("shared post creation", () => {
       body: JSON.stringify(longPost),
     });
     expect(response.status).toBe(201);
-    await vi.waitFor(() => expect(state.rpc.mock.calls.some(([name]) => name === "record_mutual_match_comm_vector_v1")).toBe(true));
-    const signal = state.rpc.mock.calls.find(([name]) => name === "record_mutual_match_comm_vector_v1");
-    expect(signal?.[1]).toEqual(expect.objectContaining({
-      p_uid: state.mappedId,
-      p_alpha: 0.2,
-      p_sample: expect.arrayContaining([expect.any(Number)]),
-    }));
-    expect(state.update).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(state.update).toHaveBeenCalledTimes(1));
+    expect(state.update).toHaveBeenCalledWith(
+      "profiles",
+      { id: state.mappedId, mutual_match_opt_in: "true" },
+      { comm_vector: expect.arrayContaining([expect.any(Number)]) },
+    );
   });
 
   it("skips stylometry without explicit opt-in, on idempotent replays, and while gated off", async () => {
@@ -249,28 +250,19 @@ describe("shared post creation", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(state.update).not.toHaveBeenCalled();
 
-    // Released with consent off: the API delegates to the atomic RPC, which
-    // returns false without writing because its UPDATE includes the consent predicate.
+    // Released with consent off: must not write.
     state.mutualMatch = true;
     state.mutualMatchOptIn = false;
-    state.rpc.mockImplementation(async (name: string) => {
-      if (name === "record_mutual_match_comm_vector_v1") return false;
-      return {
-        id: "post-1", user_id: state.mappedId, topic_id: "technology",
-        content: longPost.content, tags: ["engineering"], post_type: "post",
-        event: null, comment_count: 0, repost_count: 0,
-        created_at: "2026-12-05T08:00:00.000Z",
-      };
-    });
     response = await fetch(`${baseUrl}/api/posts`, {
       method: "POST", headers: { "content-type": "application/json", authorization: "Bearer supabase-test-token" },
       body: JSON.stringify(longPost),
     });
     expect(response.status).toBe(201);
-    await vi.waitFor(() => expect(state.rpc.mock.calls.some(([name]) => name === "record_mutual_match_comm_vector_v1")).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(state.update).not.toHaveBeenCalled();
 
     // Released + opted in, but replay of the same post: must not double-blend the EMA.
-    state.rpc.mockClear();
+    state.update.mockClear();
     state.mutualMatchOptIn = true;
     state.rpc.mockResolvedValue({
       id: "post-1", user_id: state.mappedId, topic_id: "technology",
@@ -284,13 +276,13 @@ describe("shared post creation", () => {
     });
     expect(response.status).toBe(200);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(state.rpc.mock.calls.some(([name]) => name === "record_mutual_match_comm_vector_v1")).toBe(false);
+    expect(state.update).not.toHaveBeenCalled();
   });
 
   it("never derives stylometry from private or Circle posts", async () => {
     state.mutualMatch = true;
     for (const audience of ["private", "circle"] as const) {
-      state.rpc.mockClear();
+      state.update.mockClear();
       state.rpc.mockResolvedValue({
         id: `post-${audience}`, user_id: state.mappedId, topic_id: "technology",
         content: "A long enough post with useful details and careful reasoning",
@@ -305,7 +297,7 @@ describe("shared post creation", () => {
       });
       expect(response.status).toBe(201);
       await new Promise((resolve) => setTimeout(resolve, 0));
-      expect(state.rpc.mock.calls.some(([name]) => name === "record_mutual_match_comm_vector_v1")).toBe(false);
+      expect(state.update).not.toHaveBeenCalled();
     }
   });
 

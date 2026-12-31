@@ -44,6 +44,13 @@ describe("expert review authorization and conditional transitions with mocked au
     db.updateMatchingIds.mockResolvedValueOnce([]);
     expect((await review("admin@example.test", true)).status).toBe(409);
   });
+  it("grants medicine only when the reviewer names it", async () => {
+    db.getOne.mockResolvedValue({ expertise_tags: ["Medicine.", "gardening"] });
+    await review("admin@example.test", true);
+    expect(db.updateMatchingIds.mock.calls.at(-1)![2]).toMatchObject({ expertise_tags: ["gardening"] });
+    await fetch(`${base}/api/experts/${id}/verify`, { method: "POST", headers: { "content-type": "application/json", "x-test-email": "admin@example.test", "x-test-verified": "true" }, body: JSON.stringify({ decision: "verified", approvedTags: ["medicine"] }) });
+    expect(db.updateMatchingIds.mock.calls.at(-1)![2]).toMatchObject({ expertise_tags: ["Medicine."] });
+  });
   it("conditions a submission on owner and draft state and checks the result", async () => {
     db.getOne.mockResolvedValueOnce({ user_id: owner, credential_status: "draft" });
     const res = await fetch(`${base}/api/experts/${id}/submit`, { method: "POST" });

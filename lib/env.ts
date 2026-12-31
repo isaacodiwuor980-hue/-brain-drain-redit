@@ -58,12 +58,16 @@ export const env = {
   apiEnabled: !localOnly,
   apiTimeoutMs: readNumber("VITE_API_TIMEOUT", 15_000),
   features: {
+    /** Temporary, for the run-up to launch: set to false to require an account. */
+    guestAccess: readBoolean("VITE_ENABLE_GUEST_ACCESS", true),
+    /** Temporary, for the run-up to launch: set to false to hide sample brains. */
+    demoContent: readBoolean("VITE_ENABLE_DEMO", true),
     analytics: readBoolean("VITE_ENABLE_ANALYTICS", true),
     notifications: readBoolean("VITE_ENABLE_NOTIFICATIONS", true),
     social: readBoolean("VITE_ENABLE_SOCIAL_FEATURES", true),
-    sharedPosts: readBoolean("VITE_ENABLE_SHARED_POSTS", false),
+    sharedPosts: readBoolean("VITE_ENABLE_SHARED_POSTS", true),
     sharedComments: readBoolean("VITE_ENABLE_SHARED_COMMENTS", false),
-    weightedVoting: readBoolean("VITE_ENABLE_WEIGHTED_VOTING", false),
+    weightedVoting: readBoolean("VITE_ENABLE_WEIGHTED_VOTING", true),
     followingFeed: readBoolean("VITE_ENABLE_FOLLOWING_FEED", false),
     sharedStories: readBoolean("VITE_ENABLE_SHARED_STORIES", false),
     sharedMessaging: readBoolean("VITE_ENABLE_SHARED_MESSAGING", false),
@@ -73,11 +77,12 @@ export const env = {
     sharedCircleModerationQueue: readBoolean("VITE_ENABLE_SHARED_CIRCLE_MODERATION_QUEUE", false),
     sharedCircleContent: readBoolean("VITE_ENABLE_SHARED_CIRCLE_CONTENT", false),
     sharedCirclePlatform: readBoolean("VITE_ENABLE_SHARED_CIRCLE_PLATFORM", false),
+    xpLeaderboard: readBoolean("VITE_ENABLE_XP_LEADERBOARD", false),
     sharedHabits: readBoolean("VITE_ENABLE_SHARED_HABITS", false),
     experimentalTsrgFeed: readBoolean("VITE_EXPERIMENTAL_TSRG_FEED", false),
     tsrgLive: readBoolean("VITE_ENABLE_TSRG_LIVE", false),
     /** Daily Top Mutual Matches module + Confirm Mutual Help handshake (Phase 3). */
-    mutualMatch: readBoolean("VITE_ENABLE_MUTUAL_MATCH", false),
+    mutualMatch: readBoolean("VITE_ENABLE_MUTUAL_MATCH", true),
   },
   performance: {
     cacheDurationMs: readNumber("VITE_CACHE_DURATION", 300_000),

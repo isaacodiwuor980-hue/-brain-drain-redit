@@ -162,9 +162,6 @@ beforeEach(() => {
 describe("central root router source-owned release gates under simulated env + DB overrides", () => {
   it("blocks every source-gated surface through the real root apiRouter even when env and DB flags are true", async () => {
     const gated404Requests: Array<{ path: string; init?: RequestInit; expectedCode?: string }> = [
-      { path: "/feed" },
-      { path: "/feed?mode=following" },
-      { path: "/feed?ranking=tsrg" },
       {
         path: "/feed/snapshots/candidates-v1",
         init: {
@@ -173,24 +170,8 @@ describe("central root router source-owned release gates under simulated env + D
           body: JSON.stringify({ limit: 20 }),
         },
       },
-      {
-        path: "/posts",
-        init: {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ id: "post-1", topicId: "general", content: "Hello", audience: "public" }),
-        },
-      },
       { path: "/saved-posts" },
       { path: "/notifications/circle" },
-      {
-        path: "/xp/events",
-        init: {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ action: "post_created", idempotencyKey: "post-abc-123" }),
-        },
-      },
       { path: "/xp/leaderboard" },
       {
         path: "/phone/verification/request",
@@ -228,14 +209,6 @@ describe("central root router source-owned release gates under simulated env + D
         },
       },
       {
-        path: "/posts/post-1/field-audience",
-        init: {
-          method: "PUT",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ fieldKey: "evidence", audience: "followers" }),
-        },
-      },
-      {
         path: "/communities/circle-1/notifications/preferences",
         init: {
           method: "PUT",
@@ -253,32 +226,6 @@ describe("central root router source-owned release gates under simulated env + D
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ requestId: "00000000-0000-4000-8000-000000000001" }),
-        },
-      },
-      { path: "/posts/post-1/vote-state-v2" },
-      {
-        path: "/posts/post-1/vote-state-v2",
-        init: {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            direction: "upvote",
-            tier: "life",
-            expectedRevision: 0,
-            operationId: "00000000-0000-4000-8000-000000000001",
-          }),
-        },
-      },
-      {
-        path: "/moderation/posts/post-1/decision",
-        init: {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            decision: "visible",
-            reasonCode: "approved",
-            requestId: "00000000-0000-4000-8000-000000000001",
-          }),
         },
       },
       { path: "/comments/comment-1/vote", expectedCode: "COMMENT_VOTING_DISABLED" },
@@ -474,31 +421,6 @@ describe("central root router source-owned release gates under simulated env + D
           body: JSON.stringify({ topicId: "general" }),
         },
       },
-      { path: "/matches/daily" },
-      {
-        path: "/matches/geo",
-        init: {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ lat: 0, lng: 0 }),
-        },
-      },
-      {
-        path: "/matches/activity",
-        init: {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ hour: 12 }),
-        },
-      },
-      {
-        path: "/matches/handshake",
-        init: {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ userId: "00000000-0000-4000-8000-000000000002" }),
-        },
-      },
       {
         path: "/feed-privacy",
         init: {
@@ -555,6 +477,15 @@ describe("central root router source-owned release gates under simulated env + D
         code: reqSpec.expectedCode ?? "FEATURE_DISABLED",
       });
     }
+
+    // Moderation is switched on, and only a listed moderator gets past it.
+    const decision = await fetch(`${baseUrl}/api/moderation/posts/post-1/decision`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ decision: "visible", reasonCode: "approved", requestId: "00000000-0000-4000-8000-000000000001" }),
+    });
+    expect(decision.status).toBe(403);
+    expect(await decision.json()).toMatchObject({ code: "MODERATOR_REQUIRED" });
 
     expect(db.get).not.toHaveBeenCalled();
     expect(db.getOne).not.toHaveBeenCalled();

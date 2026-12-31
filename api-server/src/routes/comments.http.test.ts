@@ -130,6 +130,9 @@ beforeEach(() => {
         if (state.binaryVoteFlagUnavailable) throw new Error("database unavailable");
         return { enabled: state.binaryVoteDbFlagEnabled };
       }
+      if (query.filters?.name === "eq.mutual_match_v1") {
+        return { enabled: state.mutualMatch };
+      }
       return { enabled: state.dbFlagEnabled };
     }
     if (table === "posts") return { ...post, visibility: state.postVisibility, community_id: state.postCommunityId, user_id: "00000000-0000-4000-8000-000000000002" };
@@ -138,6 +141,7 @@ beforeEach(() => {
         id: mappedUser,
         display_name: "Mapped Member",
         avatar_url: "https://example.test/avatar.png",
+        comm_vector: null,
         mutual_match_opt_in: state.mutualMatchOptIn,
       };
     }
@@ -154,7 +158,6 @@ beforeEach(() => {
     return [];
   });
   state.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
-    if (name === "record_mutual_match_comm_vector_v1") return state.mutualMatchOptIn;
     if (name === "authorize_post_access_v1") {
       return {
         authorized: true,
@@ -278,6 +281,36 @@ describe("Supabase shared comment routes", () => {
     ]);
   });
 
+  it("sends the parent of a reply that falls outside the page", async () => {
+    const reply = { ...row, id: "reply-1", parent_id: "old-comment", created_at: "2026-12-05T08:00:00.000Z" };
+    const parent = { ...row, id: "old-comment", created_at: "2026-11-01T08:00:00.000Z" };
+    state.get.mockImplementation(async (table: string, query: { filters?: { id?: string } } = {}) => {
+      if (table === "comments") return query.filters?.id ? [parent] : [reply];
+      return [];
+    });
+
+    const response = await fetch(`${baseUrl}/api/posts/post-1/comments`);
+    const body = await response.json();
+    expect(body.comments.map((comment: { id: string }) => comment.id)).toEqual(["reply-1", "old-comment"]);
+  });
+
+  it("refuses a reply when the parent comment is not available to the writer", async () => {
+    state.rpc.mockImplementation(async (name: string) => {
+      if (name === "authorize_post_access_v1") {
+        return { authorized: true, postId: "post-1", authorId: mappedUser, visibility: "public", communityId: null };
+      }
+      return { authorized: false };
+    });
+
+    const response = await fetch(`${baseUrl}/api/posts/post-1/comments`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: "comment-2", parentId: "comment-1", content: "A reply" }),
+    });
+    expect(response.status).toBe(404);
+    expect(state.rpc).not.toHaveBeenCalledWith("create_post_comment_idempotent", expect.anything());
+  });
+
   it("uses the supplied cursor as a stable timestamp-and-ID keyset filter", async () => {
     const createdAt = "2026-12-04T08:00:00.000Z";
     const cursor = Buffer.from(JSON.stringify({ createdAt, id: "comment-200" })).toString("base64url");
@@ -324,7 +357,7 @@ describe("Supabase shared comment routes", () => {
     expect(body.comment.authorId).toBe(mappedUser);
   });
 
-  it("records a public non-Circle comment through the atomic consent RPC", async () => {
+  it("records a public non-Circle comment stylometry update scoped by explicit opt-in", async () => {
     state.mutualMatch = true;
     const longContent = "Thanks for sharing this detailed source with the whole community today";
     const response = await fetch(`${baseUrl}/api/posts/post-1/comments`, {
@@ -333,13 +366,12 @@ describe("Supabase shared comment routes", () => {
       body: JSON.stringify({ id: "styled-comment-public", parentId: null, content: longContent }),
     });
     expect(response.status).toBe(201);
-    await vi.waitFor(() => expect(state.rpc.mock.calls.some(([name]) => name === "record_mutual_match_comm_vector_v1")).toBe(true));
-    expect(state.rpc).toHaveBeenCalledWith("record_mutual_match_comm_vector_v1", expect.objectContaining({
-      p_uid: mappedUser,
-      p_alpha: 0.2,
-      p_sample: expect.arrayContaining([expect.any(Number)]),
-    }));
-    expect(state.update).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(state.update).toHaveBeenCalledTimes(1));
+    expect(state.update).toHaveBeenCalledWith(
+      "profiles",
+      { id: mappedUser, mutual_match_opt_in: "true" },
+      { comm_vector: expect.arrayContaining([expect.any(Number)]) },
+    );
   });
 
   it("does not derive comment stylometry from private or Circle posts", async () => {
@@ -351,7 +383,7 @@ describe("Supabase shared comment routes", () => {
     ]) {
       state.postVisibility = target.visibility;
       state.postCommunityId = target.communityId;
-      state.rpc.mockClear();
+      state.update.mockClear();
       const response = await fetch(`${baseUrl}/api/posts/post-1/comments`, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: "Bearer verified-test-token" },
@@ -359,11 +391,11 @@ describe("Supabase shared comment routes", () => {
       });
       expect(response.status).toBe(201);
       await new Promise((resolve) => setTimeout(resolve, 0));
-      expect(state.rpc.mock.calls.some(([name]) => name === "record_mutual_match_comm_vector_v1")).toBe(false);
+      expect(state.update).not.toHaveBeenCalled();
     }
   });
 
-  it("delegates consent enforcement to the atomic RPC and skips idempotent replays", async () => {
+  it("enforces explicit opt-in consent and skips idempotent replays", async () => {
     state.mutualMatch = true;
     state.mutualMatchOptIn = false;
     const longContent = "Thanks for sharing this detailed source with the whole community today";
@@ -373,12 +405,12 @@ describe("Supabase shared comment routes", () => {
       body: JSON.stringify({ id: "styled-comment-consent-off", parentId: null, content: longContent }),
     });
     expect(response.status).toBe(201);
-    await vi.waitFor(() => expect(state.rpc.mock.calls.some(([name]) => name === "record_mutual_match_comm_vector_v1")).toBe(true));
-    expect(state.rpc).toHaveBeenCalledWith("record_mutual_match_comm_vector_v1", expect.any(Object));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(state.update).not.toHaveBeenCalled();
 
-    state.rpc.mockClear();
+    state.update.mockClear();
+    state.mutualMatchOptIn = true;
     state.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
-      if (name === "record_mutual_match_comm_vector_v1") return false;
       if (name === "authorize_post_access_v1") return authorizedPostPayload(String(args.p_post_id));
       return { id: "styled-comment-replay", postId: "post-1", replayed: true };
     });
@@ -388,7 +420,8 @@ describe("Supabase shared comment routes", () => {
       body: JSON.stringify({ id: "styled-comment-replay", parentId: null, content: longContent }),
     });
     expect(replay.status).toBe(200);
-    expect(state.rpc.mock.calls.some(([name]) => name === "record_mutual_match_comm_vector_v1")).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(state.update).not.toHaveBeenCalled();
   });
 
   it("returns 200 for a replayed stable comment and rejects spoofed identity fields", async () => {

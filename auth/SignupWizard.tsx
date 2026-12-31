@@ -42,6 +42,7 @@ interface SignupWizardProps {
   signingIn: boolean;
   onCancel: () => void;
   onSignUp: (input: SignupWizardInput) => Promise<SignupWizardResult>;
+  onResendConfirmation?: (email: string) => Promise<void>;
 }
 
 type Step = "name" | "birthday" | "gender" | "contact" | "consent" | "done";
@@ -75,7 +76,8 @@ interface FieldErrors {
  * The wizard intentionally does NOT duplicate `OnboardingFlow` (interests,
  * personality, experts). That machine owns everything after authentication.
  */
-export function SignupWizard({ signingIn, onCancel, onSignUp }: SignupWizardProps) {
+export function SignupWizard({ signingIn, onCancel, onSignUp, onResendConfirmation }: SignupWizardProps) {
+  const [resend, setResend] = useState<"idle" | "sending" | "sent" | "failed">("idle");
   const [step, setStep] = useState<Step>("name");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -603,10 +605,33 @@ export function SignupWizard({ signingIn, onCancel, onSignUp }: SignupWizardProp
               />
               <div className="mt-6 rounded-xl border border-border bg-muted/20 p-4 text-sm text-muted-foreground">
                 {needsEmailConfirmation ? (
-                  <p>
-                    Your name, birthday and optional contact details are saved and will be added to
-                    your profile the first time you log in.
-                  </p>
+                  <div className="space-y-2">
+                    <p>
+                      Your name, birthday and optional contact details are saved on this device and
+                      will be added to your profile the first time you log in.
+                    </p>
+                    <p>No email? Check spam. If you already have an account, log in or reset your password.</p>
+                    {onResendConfirmation ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={resend === "sending" || resend === "sent"}
+                        onClick={() => {
+                          setResend("sending");
+                          onResendConfirmation(normalizeEmail(email)).then(
+                            () => setResend("sent"),
+                            () => setResend("failed"),
+                          );
+                        }}
+                      >
+                        {resend === "sent" ? "Email sent again" : resend === "sending" ? "Sending…" : "Resend email"}
+                      </Button>
+                    ) : null}
+                    {resend === "failed" ? (
+                      <p role="alert" className="text-destructive">Could not resend yet. Wait a minute and try again.</p>
+                    ) : null}
+                  </div>
                 ) : (
                   <p>
                     Next you can pick interests, take the personality check, and follow experts.

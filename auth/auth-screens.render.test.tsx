@@ -9,7 +9,6 @@ function renderSignIn() {
   return renderToStaticMarkup(
     <SignInScreen
       signingIn={false}
-      onGoogleSignIn={noopAsync}
       onEmailSignIn={noopAsync}
       onCreateAccount={() => undefined}
       onContinueAsGuest={noopAsync}
@@ -24,7 +23,7 @@ describe("startup sign-in screen", () => {
     expect(html).toContain("Log in to MindSpool");
     expect(html).toContain("English (US)");
     expect(html).toContain("Forgot password?");
-    expect(html).toContain("Continue with Google");
+    expect(html).not.toContain("Google");
     expect(html).toContain("Create new account");
     expect(html).toContain("Continue as guest");
     expect(html).toContain("/terms-of-service.html");

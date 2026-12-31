@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
     shared_comments_v1: true,
   },
   rpc: vi.fn(),
+  get: vi.fn(),
   mappedUsers: new Map<string, string>([
     ["alice", "00000000-0000-4000-8000-000000000001"],
     ["bob", "00000000-0000-4000-8000-000000000002"],
@@ -41,6 +42,7 @@ vi.mock("../lib/supabase", () => ({
   supabase: {
     isConfigured: () => state.configured,
     rpc: state.rpc,
+    get: state.get,
   },
   SupabaseError: class SupabaseError extends Error {
     constructor(message: string, public status: number, public body?: unknown) {
@@ -149,6 +151,7 @@ beforeEach(() => {
     ["bob", bob],
   ]);
   state.rpc.mockResolvedValue(baseState);
+  state.get.mockResolvedValue([{ user_id: bob }]);
 });
 
 async function request(
@@ -172,6 +175,25 @@ async function request(
 }
 
 describe("versioned weighted vote API (mocked Supabase HTTP boundary)", () => {
+  it("refuses a vote on the caller's own post but still lets them remove one", async () => {
+    state.get.mockResolvedValue([{ user_id: alice }]);
+    const write = (direction: string | null, tier: string | null) =>
+      request("POST", "posts", "post-1", "alice", { direction, tier, expectedRevision: 3, operationId: opId });
+    const refused = await write("upvote", "life");
+    expect(refused.response.status).toBe(403);
+    expect(refused.body.code).toBe("SELF_VOTE");
+    expect(state.rpc).not.toHaveBeenCalled();
+    await write(null, null);
+    expect(state.rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not record a vote when the author cannot be checked", async () => {
+    state.get.mockRejectedValue(new Error("down"));
+    const result = await request("POST", "posts", "post-1", "alice", { direction: "upvote", tier: "life", expectedRevision: 3, operationId: opId });
+    expect(result.response.status).toBe(503);
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
   it("keeps the route closed unless both deployment and server flags are enabled", async () => {
     state.envEnabled = false;
     expect((await request("GET")).response.status).toBe(404);
@@ -258,30 +280,6 @@ describe("versioned weighted vote API (mocked Supabase HTTP boundary)", () => {
     expect(response.status).toBe(200);
     expect(body.status).toBe("needs_review");
     expect(body.reaction).toBeNull();
-  });
-
-  it("requires a Supabase sign-in within the last five minutes for vote writes", async () => {
-    const now = Math.floor(Date.now() / 1000);
-
-    const stale = await request("POST", "posts", "post-1", "alice", {
-      direction: "upvote", tier: "life", expectedRevision: 3, operationId: opId,
-    }, now - 301);
-    expect(stale.response.status).toBe(403);
-    expect(stale.body.error).toBe("Recent sign-in required");
-
-    const missing = await request("POST", "posts", "post-1", "alice", {
-      direction: "upvote", tier: "life", expectedRevision: 3, operationId: opId,
-    }, "missing");
-    expect(missing.response.status).toBe(403);
-    expect(missing.body.error).toBe("Recent sign-in required");
-
-    const future = await request("POST", "posts", "post-1", "alice", {
-      direction: "upvote", tier: "life", expectedRevision: 3, operationId: opId,
-    }, now + 60 * 60);
-    expect(future.response.status).toBe(403);
-    expect(future.body.error).toBe("Recent sign-in required");
-
-    expect(state.rpc).not.toHaveBeenCalled();
   });
 
   it("keeps own vote-state reads available to an authenticated but older session", async () => {

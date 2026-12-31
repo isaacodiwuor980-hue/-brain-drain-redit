@@ -30,6 +30,7 @@ import {
   MessageSquare,
   PenSquare,
   Search,
+  Hash,
   ArrowLeft,
   Info,
   Users,
@@ -39,7 +40,6 @@ import {
   Code,
   FileText,
   UserPlus,
-  Hash,
 } from "lucide-react";
 import { BrainData, Post, PostEvent, PostType, NoteAttachment, TaggedPersonRef } from "@/lib/types";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";

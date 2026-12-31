@@ -56,6 +56,11 @@ export const WORKER_ENV_KEYS = [
   "SENTRY_DSN",
   "SENTRY_RELEASE",
   "MAINTENANCE_MODE",
+  "PHONE_HASH_SECRET",
+  "SMS_PROVIDER_URL",
+  "SMS_PROVIDER_TOKEN",
+  "EMAIL_PROVIDER_URL",
+  "EMAIL_PROVIDER_TOKEN",
   "SUPABASE_POST_MODERATION_ENABLED",
   "SUPABASE_TSRG_SNAPSHOT_CANDIDATES_ENABLED",
   "SUPABASE_SHARED_POSTS_ENABLED",
@@ -194,7 +199,8 @@ function getSupabaseOrigin(env: WorkerEnv): string {
 }
 
 function buildHtmlCsp(env: WorkerEnv): string {
-  const connect = ["'self'", getSupabaseOrigin(env)].filter(Boolean);
+  const supabaseOrigin = getSupabaseOrigin(env);
+  const connect = supabaseOrigin ? ["'self'", supabaseOrigin, "https://api.pwnedpasswords.com"] : ["'self'"];
   return [
     "default-src 'self'",
     "script-src 'self'",
@@ -352,6 +358,17 @@ function resolveWorkerOrigin(url: URL, env: WorkerEnv): string {
 }
 
 export default {
+  /** Cron: look for brigades and vote rings without waiting for an admin. */
+  async scheduled(_event: unknown, env: WorkerEnv): Promise<void> {
+    const { COORDINATION_SCAN_RELEASE_APPROVED } = await import("../api-server/src/lib/label-release");
+    if (!COORDINATION_SCAN_RELEASE_APPROVED || env.MAINTENANCE_MODE === "true") return;
+    await ensureApiServer(env);
+    const { supabase } = await import("../api-server/src/lib/supabase");
+    if (!supabase.isConfigured()) return;
+    const { runCoordinationScan } = await import("../api-server/src/routes/coordination");
+    await runCoordinationScan();
+  },
+
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     const url = new URL(request.url);
     const isApiPath = url.pathname === "/api" || url.pathname.startsWith("/api/");

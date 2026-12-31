@@ -502,7 +502,8 @@ export function EditProfileModal({ isOpen, onClose, profile, onSave }: EditProfi
               <p className="text-xs text-muted-foreground">
                 These tags power mutual matches: people whose needs line up with your offers (and the
                 other way round) show up in Daily Mutual Matches. Stored as lowercase
-                words joined by underscores.
+                words joined by underscores. Selling something? Add it to what you offer and put
+                "customers" in what you need.
               </p>
               <TagInput
                 id="edit-profile-offers"

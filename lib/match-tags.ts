@@ -96,6 +96,7 @@ export const NEED_SUGGESTIONS = [
   "delivery",
   "tutoring",
   "accounting",
+  "customers",
 ] as const;
 
 export const ACCESSIBILITY_SUGGESTIONS = [

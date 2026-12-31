@@ -174,9 +174,9 @@ router.get(
           select: "following_id",
           filters: { follower_id: `eq.${req.mappedUserId}` },
           order: { column: "created_at", ascending: false },
-          limit: 501,
+          limit: 500,
         });
-        if (rows.length > 500 || rows.some((row) =>
+        if (rows.some((row) =>
           typeof row.following_id !== "string" ||
           !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(row.following_id)
         )) {
@@ -225,6 +225,49 @@ router.get(
       } catch {
         res.status(503).json({ error: "Following list unavailable", code: "FOLLOWING_LIST_UNAVAILABLE" });
       }
+  },
+);
+
+/** Relationship with one account, plus who you follow that also follows it. */
+router.get(
+  "/discover/mutuals/:userId",
+  (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
+  requireFollowingRelease,
+  requireAuth,
+  requireMappedIdentity,
+  requireServerFeature("following_feed_v1"),
+  async (req, res) => {
+    const targetUserId = String(req.params.userId);
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetUserId) ||
+      targetUserId === req.mappedUserId
+    ) {
+      res.status(400).json({ error: "Invalid account", code: "INVALID_FOLLOW_TARGET" });
+      return;
+    }
+    if (!supabase.isConfigured()) {
+      res.status(503).json({ error: "Mutual followers unavailable" });
+      return;
+    }
+    try {
+      const result = await supabase.rpc<Record<string, unknown>>("get_mutual_followers_v1", {
+        p_viewer_id: req.mappedUserId,
+        p_target_id: targetUserId,
+        p_limit: 3,
+      });
+      if (!result || typeof result.count !== "number" || !Array.isArray(result.people)) {
+        res.status(503).json({ error: "Mutual followers unavailable" });
+        return;
+      }
+      res.json(result);
+    } catch (error) {
+      const { code } = parseSupabaseErrorBody(error);
+      if (code === "P0002") {
+        res.status(404).json({ error: "Account unavailable", code: "FOLLOW_TARGET_UNAVAILABLE" });
+        return;
+      }
+      res.status(503).json({ error: "Mutual followers unavailable" });
+    }
   },
 );
 

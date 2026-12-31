@@ -25,6 +25,9 @@
       "/assets/*.map"
     ]
   },
+  "triggers": {
+    "crons": ["*/15 * * * *"]
+  },
   "durable_objects": {
     "bindings": [
       {
@@ -47,14 +50,14 @@
     "CANONICAL_ORIGIN": "https://mindspool.app",
     "CSP_FRAME_ANCESTORS": "'self'",
     "ANALYTICS_DISABLE_FILE_STORAGE": "true",
-    "SUPABASE_POST_MODERATION_ENABLED": "false",
+    "SUPABASE_POST_MODERATION_ENABLED": "true",
     "SUPABASE_TSRG_SNAPSHOT_CANDIDATES_ENABLED": "false",
-    "SUPABASE_SHARED_POSTS_ENABLED": "false",
+    "SUPABASE_SHARED_POSTS_ENABLED": "true",
     "SUPABASE_SAVED_POSTS_ENABLED": "false",
     "SUPABASE_USER_BLOCKS_ENABLED": "false",
     "SUPABASE_ACCOUNT_LIFECYCLE_ENABLED": "false",
     "SUPABASE_SHARED_COMMENTS_ENABLED": "false",
-    "SUPABASE_WEIGHTED_AGREEMENT_ENABLED": "false",
+    "SUPABASE_WEIGHTED_AGREEMENT_ENABLED": "true",
     "SUPABASE_TSRG_LIVE_ENABLED": "false",
     "SUPABASE_FOLLOWING_ENABLED": "false",
     "SUPABASE_SHARED_STORIES_ENABLED": "false",
@@ -74,6 +77,6 @@
     "SUPABASE_MENTORSHIP_ENABLED": "false",
     "SUPABASE_BRAIN_COLLABORATION_ENABLED": "false",
     "SUPABASE_BRAIN_SNAPSHOT_CAS_ENABLED": "false",
-    "SUPABASE_MUTUAL_MATCH_ENABLED": "false"
+    "SUPABASE_MUTUAL_MATCH_ENABLED": "true"
   }
 }

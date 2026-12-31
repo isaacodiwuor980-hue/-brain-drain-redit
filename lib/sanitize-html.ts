@@ -39,7 +39,9 @@ const ALLOWED_TAGS = new Set([
 
 /** Attributes kept on any allowed element. */
 const ALLOWED_ATTRS = new Set([
-  "class", "title", "alt", "dir", "lang", "width", "height",
+  // No "class": the app's own utility classes would let a note cover the whole
+  // screen with a look-alike sign-in link.
+  "title", "alt", "dir", "lang", "width", "height",
   "colspan", "rowspan", "start", "reversed", "datetime", "cite", "summary",
 ]);
 
@@ -77,7 +79,7 @@ function cleanElement(root: Element): void {
   while (stack.length > 0) {
     const frame = stack.pop()!;
     const el = frame.el;
-    const tag = el.tagName;
+    const tag = el.tagName.toUpperCase(); // SVG and MathML report lower case
 
     if (!frame.visited) {
       // 1. Scriptable/dangerous elements go away with their entire subtree.

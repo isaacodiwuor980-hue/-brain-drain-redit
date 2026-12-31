@@ -167,11 +167,7 @@ router.get("/v1/habits/mine", requireAuth, requireMappedIdentity, async (req, re
       order: { column: "updated_at", ascending: false },
       limit: 101,
     });
-    if (rows.length > 100) {
-      res.status(503).json({ error: "Your habit list needs pagination", code: "HABITS_PAGE_LIMIT" });
-      return;
-    }
-    res.json({ habits: rows.map(privateHabit), source: "supabase" });
+    res.json({ habits: rows.slice(0, 100).map(privateHabit), ...(rows.length > 100 ? { hasMore: true } : {}), source: "supabase" });
   } catch {
     res.status(503).json({ error: "Habit storage unavailable" });
   }

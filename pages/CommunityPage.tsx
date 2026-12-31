@@ -29,6 +29,8 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { CreateCircleDialog } from "@/components/community/CreateCircleDialog";
 import { MembershipButton } from "@/components/community/MembershipButton";
+import { LeaderboardPanel } from "@/components/community/LeaderboardPanel";
+import { DailyTopMatches } from "@/feed/DailyTopMatches";
 import { safeCssImageUrl } from "@/lib/safe-href";
 
 export function CommunityPage() {
@@ -195,22 +197,43 @@ export function CommunityPage() {
       <Tabs defaultValue="civilization" className="w-full">
         <TabsList
           aria-label="Circle sections"
-          className="mb-6 grid w-full grid-cols-2 md:grid-cols-3 max-w-2xl mx-auto"
+          className="mb-6 grid w-full grid-cols-3 max-w-2xl mx-auto"
         >
-          <TabsTrigger value="civilization" className="gap-2">
+          <TabsTrigger value="civilization" className="gap-1 px-1 text-xs sm:gap-2 sm:px-3 sm:text-sm">
             <Users className="w-4 h-4" /> Civilization
           </TabsTrigger>
-          <TabsTrigger value="connections" className="gap-2">
+          <TabsTrigger value="connections" className="gap-1 px-1 text-xs sm:gap-2 sm:px-3 sm:text-sm">
             <Network className="w-4 h-4" />
             <span className="hidden md:inline">Purpose-Based</span>
             <span className="md:hidden">Purpose</span>
           </TabsTrigger>
-          <TabsTrigger value="leaderboard" className="gap-2">
+          <TabsTrigger value="leaderboard" className="gap-1 px-1 text-xs sm:gap-2 sm:px-3 sm:text-sm">
             <Award className="w-4 h-4" /> Leaderboard
           </TabsTrigger>
         </TabsList>
 
         <TabsContent value="civilization" className="space-y-8 mt-0">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div>
+              <h1 className="text-3xl font-bold tracking-tight">Circles</h1>
+              <p className="text-muted-foreground mt-1">
+                Join specialized domains, track shared goals, and collaborate.
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="relative w-full md:w-64">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                <Input
+                  placeholder="Search civilization..."
+                  className="pl-9"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              </div>
+              <CreateCircleDialog />
+            </div>
+          </div>
+
           {/* Daily Check-In Section */}
           <Card className="bg-gradient-to-r from-card to-card/50 border-primary/20 shadow-sm">
             <CardContent className="pt-6">
@@ -242,7 +265,7 @@ export function CommunityPage() {
                   </div>
 
                   <form
-                    className="flex gap-3"
+                    className="flex flex-col gap-3 sm:flex-row"
                     onSubmit={(e) => {
                       e.preventDefault();
                       void handleGlobalCheckIn();
@@ -271,26 +294,6 @@ export function CommunityPage() {
             </CardContent>
           </Card>
 
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
-              <h1 className="text-3xl font-bold tracking-tight">Circles</h1>
-              <p className="text-muted-foreground mt-1">
-                Join specialized domains, track shared goals, and collaborate.
-              </p>
-            </div>
-            <div className="flex items-center gap-3">
-              <div className="relative w-full md:w-64">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                <Input
-                  placeholder="Search civilization..."
-                  className="pl-9"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
-              </div>
-              <CreateCircleDialog />
-            </div>
-          </div>
 
           {knowledgeAreas.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">
@@ -593,33 +596,24 @@ export function CommunityPage() {
           )}
         </TabsContent>
 
-        <TabsContent value="connections" className="mt-0">
-          <div
-            className="max-w-2xl mx-auto rounded-2xl border border-dashed p-8 text-center space-y-3"
-            role="status"
-          >
+        <TabsContent value="connections" className="mt-0 space-y-4">
+          {/* Real matches only: renders nothing while matching is switched off. */}
+          <div className="max-w-2xl mx-auto">
+            <DailyTopMatches />
+          </div>
+          <div className="max-w-2xl mx-auto rounded-2xl border border-dashed p-8 text-center space-y-3">
             <Network className="w-10 h-10 mx-auto text-muted-foreground" />
-            <h2 className="text-xl font-semibold">People discovery is not connected</h2>
+            <h2 className="text-xl font-semibold">Connect with people by purpose</h2>
             <p className="text-sm text-muted-foreground">
-              Live profile search, verified compatibility signals, invitations and cross-account
-              messaging are unavailable. This screen will not invent sample people or match
-              percentages.
+              Search for a person to connect with and follow. This screen will not invent sample
+              people or match percentages.
             </p>
+            <Button onClick={() => setLocation("/search?tab=people")}>Connect with people</Button>
           </div>
         </TabsContent>
 
         <TabsContent value="leaderboard" className="mt-0">
-          <div
-            className="max-w-2xl mx-auto rounded-2xl border border-dashed p-8 text-center space-y-3"
-            role="status"
-          >
-            <Award className="w-10 h-10 mx-auto text-muted-foreground" />
-            <h2 className="text-xl font-semibold">Leaderboard unavailable</h2>
-            <p className="text-sm text-muted-foreground">
-              There is no server-authoritative contribution ledger or verified ranking service yet.
-              Points and rankings are paused, so no sample standings are displayed.
-            </p>
-          </div>
+          <LeaderboardPanel />
         </TabsContent>
       </Tabs>
     </div>

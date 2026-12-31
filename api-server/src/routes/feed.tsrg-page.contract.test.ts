@@ -118,6 +118,8 @@ function installDatabase(overrides: {
   const topicRows = overrides.topicRows ?? [];
   const personalizationPref = overrides.personalizationPref ?? { enabled: false };
 
+  const profileRows = reactionRows.map((row) => ({ id: row.user_id, created_at: "2026-01-01T00:00:00.000Z" }));
+
   state.rpc.mockImplementation(async (name: string) => {
     if (name === "get_tsrg_feed_candidates_v1") return candidateRows;
     throw new Error(`Unexpected RPC call: ${name}`);
@@ -130,6 +132,8 @@ function installDatabase(overrides: {
 
   state.get.mockImplementation(async (table: string, options: { filters?: Record<string, string> }) => {
     if (table === "post_flag_state") return coordinationRows;
+    if (table === "profiles") return profileRows;
+    if (table === "experts") return [];
     if (table === "topic_followers") return topicRows;
     if (table === "reactions") {
       return options.filters?.reaction_tier_source === "eq.explicit_choice" ? reactionRows : [];
@@ -154,7 +158,7 @@ describe("TSRG server feed-page adapter (central pre-ranking auth + personalizat
       p_topic_id: null,
       p_after_created_at: null,
       p_after_id: null,
-      p_limit: 21,
+      p_limit: 101,
     });
     expect(state.get.mock.calls.some(([table]) => table === "posts")).toBe(false);
     expect(page.posts.map((post) => post.id)).toEqual([
@@ -174,7 +178,8 @@ describe("TSRG server feed-page adapter (central pre-ranking auth + personalizat
         target_type: "eq.post",
         reaction_tier_source: "eq.explicit_choice",
       }),
-      limit: 999,
+      limit: 1000,
+      offset: 0,
     }));
   });
 
@@ -196,16 +201,24 @@ describe("TSRG server feed-page adapter (central pre-ranking auth + personalizat
       .rejects.toThrow("Incomplete TSRG coordination signals");
   });
 
-  it("fails closed when the bounded vote aggregate reaches its cap", async () => {
-    const capped = Array.from({ length: 999 }, (_, i) => ({
+  it("still ranks a popular page, and fails closed only past the row cap", async () => {
+    const many = Array.from({ length: 999 }, (_, i) => ({
       target_id: "post-supported",
       user_id: uuid(i + 1),
       reaction_type: "upvote",
       tier: "life",
     }));
-    installDatabase({ reactionRows: capped });
+    installDatabase({ reactionRows: many });
+    await expect(fetchTsrgFeedPage({} as Request, undefined, 20, 0, null)).resolves.toBeDefined();
+
+    // Every page comes back full, so the total can never be shown to be complete.
+    installDatabase({
+      reactionRows: Array.from({ length: 1000 }, (_, i) => ({
+        target_id: "post-supported", user_id: uuid(i + 1), reaction_type: "upvote", tier: "life",
+      })),
+    });
     await expect(fetchTsrgFeedPage({} as Request, undefined, 20, 0, null))
-      .rejects.toThrow("TSRG vote aggregate cap reached");
+      .rejects.toThrow("Row cap reached for reactions");
   });
 
   it("rejects malformed server vote identities before ranking", async () => {

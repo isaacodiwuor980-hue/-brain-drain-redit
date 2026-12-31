@@ -22,6 +22,8 @@ import messagesRouter from "./messages";
 import communitiesRouter from "./communities";
 import circleModerationRouter from "./circle-moderation";
 import circleContentRouter from "./circle-content";
+import circlePollsRouter from "./circle-polls";
+import subCirclesRouter from "./sub-circles";
 import circlePlatformRouter from "./circle-platform";
 import circleNotificationsRouter from "./circle-notifications";
 import liveRoomsRouter from "./live-rooms";
@@ -45,6 +47,9 @@ import blocksRouter from "./blocks";
 import accountLifecycleRouter from "./account-lifecycle";
 import profileMediaRouter from "./profile-media";
 import tsrgStatusRouter from "./tsrg-status";
+import labelsRouter from "./labels";
+import coordinationRouter from "./coordination";
+import postReportsRouter from "./post-reports";
 
 const router: IRouter = Router();
 
@@ -78,6 +83,8 @@ router.use(messagesRouter);
 router.use(communitiesRouter);
 router.use(circleModerationRouter);
 router.use(circleContentRouter);
+router.use(circlePollsRouter);
+router.use(subCirclesRouter);
 router.use(circlePlatformRouter);
 router.use(circleNotificationsRouter);
 router.use(liveRoomsRouter);
@@ -102,5 +109,8 @@ router.use(personalityRouter);
 router.use(expertsRouter);
 router.use(mentorsRouter);
 router.use(recallRouter);
+router.use(labelsRouter);
+router.use(coordinationRouter);
+router.use(postReportsRouter);
 
 export default router;

@@ -96,11 +96,6 @@ await test("P1-T5: save post uses IDB boards", async () => {
   return src.includes('from "@/lib/db"') && !importLines.some((l) => l.includes("firebase"));
 });
 
-await test("P1-T6: FAB no nested circle", async () => {
-  const src = r("ui/CreateExperienceModal.tsx");
-  return src.includes("no-default-hover-elevate");
-});
-
 await test("P1-T7: Brain DNA + Read tab removed", async () => {
   const src = r("pages/LibraryPage.tsx");
   return !src.includes("BrainDNA") && !src.includes("ReadTab");

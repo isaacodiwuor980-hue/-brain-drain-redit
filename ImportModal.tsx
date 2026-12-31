@@ -10,6 +10,7 @@ import { idb } from "@/lib/db";
 import { useAuth } from "@/components/auth/AuthContext";
 import { isOwnedLocalBrain, type StoredBrain } from "@/lib/local-record-policy";
 import { assertImportFileSize, validateBrainImport } from "@/lib/brain-import";
+import { mainBranchNodes } from "@/lib/brain-main-nodes";
 
 interface ImportModalProps {
   isOpen: boolean;
@@ -156,7 +157,8 @@ export function ImportModal({ isOpen, onClose, onImport }: ImportModalProps) {
 
       const brainsToImport: BrainData[] = selectedBrains.map((b) => {
         const newBrainId = crypto.randomUUID();
-        const sourceNodes = parsedData.nodes.filter((n) => n.brain_id === b.id);
+        // Only the default line: other branches must not leak into the copy.
+        const sourceNodes = mainBranchNodes(b, parsedData.nodes);
         const idMap = new Map<string, string>();
         for (const n of sourceNodes) {
           idMap.set(n.id, crypto.randomUUID());
@@ -285,7 +287,7 @@ export function ImportModal({ isOpen, onClose, onImport }: ImportModalProps) {
                           <p className="text-sm font-medium text-foreground leading-none mb-1">{brain.title}</p>
                           {isExisting && (
                             <span className="flex items-center text-xs text-amber-500 font-medium">
-                              <AlertTriangle className="w-3 h-3 mr-1" /> Already in library
+                              <AlertTriangle className="w-3 h-3 mr-1" /> Already in library: imports as a copy
                             </span>
                           )}
                         </div>

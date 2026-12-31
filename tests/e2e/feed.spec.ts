@@ -91,8 +91,8 @@ test.describe("Home feed", () => {
   });
 });
 
-test.describe("Create experience", () => {
-  test("keeps the working post flow enabled and disables unfinished board creation", async ({ page }) => {
+test.describe("Create", () => {
+  test("opens the post composer from the single Create button", async ({ page }) => {
     await page.addInitScript(() => {
       localStorage.setItem("brain-builder-guest", "guest-e2e-create");
       localStorage.setItem("brain-drain-onboarded", "1");
@@ -100,10 +100,9 @@ test.describe("Create experience", () => {
     await page.goto(BASE, { waitUntil: "domcontentloaded" });
     await continueAsGuestWhenNeeded(page);
 
-    await page.getByRole("button", { name: "Create new post" }).click();
-    await expect(page.getByRole("heading", { name: "Create Experience" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Create Pin" })).toBeEnabled();
-    await expect(page.getByRole("button", { name: "Create Board" })).toBeDisabled();
+    await page.getByRole("button", { name: "Create", exact: true }).first().click();
+    await page.getByRole("menuitem", { name: /New Post/ }).click();
+    await expect(page.getByPlaceholder("What are you thinking about, learning, working on, or trying to solve?")).toBeVisible();
   });
 
   test("shows a device-only post to its owner, hides it after an account switch, and supports owner deletion", async ({ page }) => {
@@ -119,11 +118,8 @@ test.describe("Create experience", () => {
     await page.goto(BASE, { waitUntil: "domcontentloaded" });
     await continueAsGuestWhenNeeded(page);
 
-    await page.getByRole("button", { name: "Create new post" }).click();
-    await expect(page.getByRole("heading", { name: "Create Experience" })).toBeVisible();
-    // The first dialog is a creation chooser. Enter the Pin composer before
-    // looking for its content field.
-    await page.getByRole("button", { name: /Create Pin/ }).click();
+    await page.getByRole("button", { name: "Create", exact: true }).first().click();
+    await page.getByRole("menuitem", { name: /New Post/ }).click();
     const composer = page.getByPlaceholder("What are you thinking about, learning, working on, or trying to solve?");
     await expect(composer).toBeVisible();
     await composer.fill(`${content} #systems`);
@@ -142,7 +138,7 @@ test.describe("Create experience", () => {
     await page.getByRole("button", { name: "Post", exact: true }).last().click();
 
     await expect(page.getByText("Saved on this device only", { exact: true }).first()).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(composer).toHaveCount(0);
     page.off("dialog", onDialog);
     expect(unexpectedConfirm).toBe(false);
 

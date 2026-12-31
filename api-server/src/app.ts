@@ -321,6 +321,8 @@ const authLimiter = createRateLimiter({
 });
 app.use("/api/posts", authLimiter);
 app.use("/api/brains", authLimiter);
+app.use("/api/moderation", authLimiter);
+app.use("/api/expertise", authLimiter);
 app.use("/api/feed-privacy", authLimiter);
 
 // New shared-data and account-state routes perform Supabase access-token verification

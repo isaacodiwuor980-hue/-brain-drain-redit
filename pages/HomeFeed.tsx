@@ -1,15 +1,15 @@
+import { env } from "@/lib/env";
 import { useEffect, useState, useMemo, useCallback, useRef, lazy, Suspense } from "react";
 import { useSocial } from "@/hooks/use-social";
 import { PostCard } from "@/components/feed/PostCard";
 import { PostSkeleton } from "@/components/feed/PostSkeleton";
-import { FloatingCreateButton } from "@/components/ui/CreateExperienceModal";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { CircleHelp, MessageSquare, PenSquare, BrainCircuit, Users, X } from "lucide-react";
 import { Post, PostType } from "@/lib/types";
 import { useCommunities } from "@/hooks/use-communities";
 import { MomentumWidget } from "@/components/momentum/MomentumWidget";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { useAppNavigation } from "@/components/layout/navigation-context";
 import { trackEvent } from "@/lib/analytics";
 import { useAuth } from "@/components/auth/AuthContext";
@@ -28,6 +28,7 @@ import { ViewErrorBoundary } from "@/components/ui/view-error-boundary";
 
 import { DailyChallengesSection } from "@/feed/DailyChallengesSection";
 import { DailyTopMatches } from "@/feed/DailyTopMatches";
+import { questionsForYou } from "@/lib/questions-for-you";
 import { LiveSessionBanner } from "@/feed/LiveSessionBanner";
 import {
   shouldShowColdStartBanner,
@@ -58,7 +59,9 @@ export function HomeFeed() {
   const [activeFeed, setActiveFeed] = useState<HomeFeedMode>("foryou");
   const { posts, isLoading, addPost, reactToPost, feedFailed, refetchFeed, fetchNextPage, hasNextPage, isFetchingNextPage, ranking: serverRanking } = useSocial(activeFeed, null);
   const { communities } = useCommunities();
-  const [location, setLocation] = useLocation();
+  const [, setLocation] = useLocation();
+  // wouter's location is the path only; the query string comes separately.
+  const search = useSearch();
   const navigate = useAppNavigation();
   const { toast } = useToast();
   // Phase 2: real user identity.
@@ -171,6 +174,8 @@ export function HomeFeed() {
       });
   }, [posts, currentDisplayName, currentUserId]);
 
+  const askingYou = useMemo(() => questionsForYou(posts, currentUserId), [posts, currentUserId]);
+
   // Phase 5 — prompt new users to explore Circles until they have joined a few.
   const joinedCircleCount = communities.filter((circle) => circle.joinStatus === "member").length;
   const [showColdStartBanner, setShowColdStartBanner] = useState(false);
@@ -266,15 +271,13 @@ export function HomeFeed() {
     return readHiddenPostIds();
   }, [hiddenPostsRevision]);
   const displayedPosts = useMemo(() => {
-    const searchParams = new URLSearchParams(
-      typeof location === "string" && location.includes("?") ? location.split("?")[1] ?? "" : ""
-    );
+    const searchParams = new URLSearchParams(search);
     const postId = searchParams.get("postId");
     const visiblePosts = hiddenIds.size > 0 ? posts.filter(p => !hiddenIds.has(p.id)) : posts;
     return serverRanking === "tsrg_live_v1"
       ? selectRankedHomePosts(visiblePosts, null, postId, displayLimit)
       : selectChronologicalHomePosts(visiblePosts, null, postId, displayLimit);
-  }, [posts, displayLimit, location, serverRanking, hiddenIds]);
+  }, [posts, displayLimit, search, serverRanking, hiddenIds]);
   const homeFeedEmptyState = resolveHomeFeedEmptyState({
     mode: activeFeed,
     postCount: displayedPosts.length,
@@ -289,13 +292,15 @@ export function HomeFeed() {
     return (
       <div className="max-w-2xl mx-auto min-h-screen border-x border-border/50 bg-background/50">
         <div className="px-3 pt-3">
-          <QuickDecision
-            onSaveBrain={handleQuickDecisionSave}
-            onCreateOwn={() => {
-              window.dispatchEvent(new CustomEvent("bd:open-brain-wizard"));
-              navigate("/library?create=brain");
-            }}
-          />
+          {env.features.demoContent && (
+            <QuickDecision
+              onSaveBrain={handleQuickDecisionSave}
+              onCreateOwn={() => {
+                window.dispatchEvent(new CustomEvent("bd:open-brain-wizard"));
+                navigate("/library?create=brain");
+              }}
+            />
+          )}
         </div>
         <div className="p-4 space-y-4" aria-busy="true" aria-label="Loading your feed">
           {[1, 2, 3].map((i) => <PostSkeleton key={i} />)}
@@ -321,25 +326,27 @@ export function HomeFeed() {
       {/* PHASE 3 — frictionless onboarding: run a REAL decision brain here,
           above the fold, before any feed data, auth prompt, or IDB read. */}
       <div className="px-3 pt-3">
-        <QuickDecision
-          onSaveBrain={handleQuickDecisionSave}
-          onCreateOwn={() => {
-            setCreatorPostType("post");
-            setSelectedQuestionForAnswer(null);
-            // The brain wizard lives in the library; the event handles the
-            // "already there" case and the query param handles navigation.
-            window.dispatchEvent(new CustomEvent("bd:open-brain-wizard"));
-            navigate("/library?create=brain");
-          }}
-          onExploreSamples={() => {
-            try {
-              sessionStorage.setItem("brain-drain-open-sample", "1");
-            } catch {
-              /* private mode — the library still opens normally */
-            }
-            setLocation("/library?workspace=device");
-          }}
-        />
+        {env.features.demoContent && (
+          <QuickDecision
+            onSaveBrain={handleQuickDecisionSave}
+            onCreateOwn={() => {
+              setCreatorPostType("post");
+              setSelectedQuestionForAnswer(null);
+              // The brain wizard lives in the library; the event handles the
+              // "already there" case and the query param handles navigation.
+              window.dispatchEvent(new CustomEvent("bd:open-brain-wizard"));
+              navigate("/library?create=brain");
+            }}
+            onExploreSamples={() => {
+              try {
+                sessionStorage.setItem("brain-drain-open-sample", "1");
+              } catch {
+                /* private mode — the library still opens normally */
+              }
+              setLocation("/library?workspace=device");
+            }}
+          />
+        )}
       </div>
 
       {/* A failed feed fetch does not make unverified cached posts safe. */}
@@ -462,6 +469,34 @@ export function HomeFeed() {
       {/* Phase 3 mutual matching — renders nothing when gates are off or the
           daily ranked list is empty (component owns its own section chrome). */}
       <DailyTopMatches />
+
+      {askingYou.length > 0 && (
+        <section aria-label="Questions for you" className="p-4 border-b border-border/40">
+          <h2 className="text-sm font-semibold">People are asking about your subjects</h2>
+          <ul className="mt-2 space-y-2">
+            {askingYou.map((question) => (
+              <li key={question.id} className="flex items-center gap-3 rounded-xl border border-border/40 p-3">
+                <div className="min-w-0 flex-1">
+                  <p className="line-clamp-2 text-[13px]">{question.content}</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {question.commentCount ? `${question.commentCount} ${question.commentCount === 1 ? "reply" : "replies"}` : "No replies yet"}
+                  </p>
+                </div>
+                <Button size="sm" variant="outline" onClick={() => openCreator("answer", {
+                  id: question.id,
+                  title: question.content,
+                  details: question.questionDetails,
+                  authorName: question.authorName,
+                  communityId: question.communityId,
+                  communityName: question.communityName,
+                })}>
+                  Answer
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <div className="p-4 border-b border-border/40">
         <button
@@ -604,7 +639,7 @@ export function HomeFeed() {
                 Structured Brains help people organize complex decisions and
                 make useful reasoning easier to revisit.
               </p>
-              <p className="text-xs text-muted-foreground/70 italic">
+              <p className="text-xs text-muted-foreground italic">
                 Built for collective learning, useful discussion, and practical thinking.
               </p>
               <div className="flex flex-col gap-2 pt-2">
@@ -618,7 +653,7 @@ export function HomeFeed() {
                   <BrainCircuit className="w-4 h-4 mr-2" /> Build a Decision Brain
                 </Button>
               </div>
-              {location.includes("postId=") ? (
+              {search.includes("postId=") ? (
                 <Button variant="ghost" className="mt-1" onClick={() => setLocation("/")}>View All Posts</Button>
               ) : null}
             </div>
@@ -680,7 +715,6 @@ export function HomeFeed() {
         </Suspense>
       </div>
 
-      <FloatingCreateButton onCreatePost={() => openCreator("post")} />
 
       {isCreatorOpen && (
         <Suspense fallback={null}>

@@ -24,6 +24,9 @@ import { useCommunities } from "@/hooks/use-communities";
 import { ROOM_LIBRARY_ENABLED, useCheckins, useRoomLibrary } from "@/hooks/use-circle-data";
 import { useToast } from "@/hooks/use-toast";
 import { PostCard } from "@/components/feed/PostCard";
+import { CircleComposer } from "@/components/community/CircleComposer";
+import { CirclePollsPanel } from "@/components/community/CirclePollsPanel";
+import { useCirclePosts } from "@/hooks/use-circle-posts";
 import { CircleMemberList } from "@/components/community/CircleMemberList";
 import { CircleOverflowMenu } from "@/components/community/CircleOverflowMenu";
 import { CircleRootAdmin } from "@/components/community/CircleRootAdmin";
@@ -145,13 +148,14 @@ function CircleView({ circleId }: { circleId: string }) {
     transferStewardship,
   } = useCommunities();
   const { checkins, addCheckin } = useCheckins();
+  const { posts: circlePosts, replyCounts, sharedFailed } = useCirclePosts(circleId);
   const { user } = useAuth();
   const { toast } = useToast();
   const [, setLocation] = useLocation();
 
   const community = communities.find((c) => c.id === circleId);
   const { entries: libraryEntries, addLibraryEntry } = useRoomLibrary(community?.id);
-  const { postsForCircle, brainsForKeywords, refreshCatalogue } = useKnowledgeCatalogue(communities);
+  const { brainsForKeywords, refreshCatalogue } = useKnowledgeCatalogue(communities);
 
   const [activeTab, setActiveTab] = useState<CirclePageTabId>("discussion");
   const [isComposerOpen, setIsComposerOpen] = useState(false);
@@ -432,7 +436,6 @@ function CircleView({ circleId }: { circleId: string }) {
   const remaining = Math.max(community.memberCount - peoplePreview.length, 0);
   const aboutRows = circleAboutRows(community);
   const filesGap = circleFilesUnavailable();
-  const circlePosts = postsForCircle(community.id);
   const circleKeywords = [community.name, ...extractCircleKnowledgeTags(community)];
   const relatedBrains = brainsForKeywords(circleKeywords);
   const discussionActivity: Post[] = [
@@ -446,6 +449,7 @@ function CircleView({ circleId }: { circleId: string }) {
         topicId: checkin.circleId || "community",
         content: `${mood} ${checkin.message || "Checked in"}`,
         postType: "post",
+        localOnly: true,
         reactions: { repost: 0 },
         commentCount: checkin.replies?.length || 0,
         repostCount: 0,
@@ -650,7 +654,7 @@ function CircleView({ circleId }: { circleId: string }) {
         })}
       </div>
 
-      <div className="grid gap-6 px-6 py-6 md:grid-cols-[minmax(0,1fr)_280px] md:px-10">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 px-6 py-6 md:grid-cols-[minmax(0,1fr)_280px] md:px-10">
         <div
           className="space-y-6"
           role="tabpanel"
@@ -660,14 +664,23 @@ function CircleView({ circleId }: { circleId: string }) {
         >
           {activeTab === "discussion" && (
             <div className="space-y-6">
+              {isShared && canParticipate && (
+                <CirclePollsPanel circleId={community.id} ownerId={currentUserId} />
+              )}
               {canParticipate ? (
-                <form
-                  className="space-y-3 rounded-[16px] border p-4"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void postCheckin();
-                  }}
-                >
+                <CircleComposer
+                  circleId={community.id}
+                  circleName={community.name}
+                  authorId={currentUserId}
+                  authorName={currentDisplayName}
+                  checkIn={
+                    <form
+                      className="space-y-3"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void postCheckin();
+                      }}
+                    >
                   <p className="text-sm font-medium">Share a check-in with {community.name}</p>
                   <div className="flex gap-2">
                     {moodEmojis.map((mood) => (
@@ -700,11 +713,9 @@ function CircleView({ circleId }: { circleId: string }) {
                   >
                     {isPosting ? "Posting…" : "Post Check-In"}
                   </Button>
-                  <p className="text-[11px] text-muted-foreground">
-                    Check-ins are stored on this device only. Posting to other members needs shared
-                    Circles, which are disabled in this build.
-                  </p>
-                </form>
+                    </form>
+                  }
+                />
               ) : (
                 <div className="rounded-[16px] border border-dashed p-4">
                   <p className="text-sm text-muted-foreground">
@@ -734,20 +745,25 @@ function CircleView({ circleId }: { circleId: string }) {
                     </Button>
                   )}
                 </div>
+                {sharedFailed && (
+                  <p role="alert" className="text-center text-sm text-muted-foreground">
+                    Other members' posts couldn't be loaded. Yours are shown.
+                  </p>
+                )}
                 {discussionActivity.length === 0 ? (
                   <p className="py-4 text-center text-sm text-muted-foreground">
                     {CIRCLE_DISCUSSION_EMPTY}
                   </p>
                 ) : (
                   <div className="space-y-4">
-                    {discussionActivity.map((item) => (
+                    {discussionActivity.map((post) => (
                       <PostCard
-                        key={item.id}
-                        post={item}
+                        key={post.id}
+                        post={{ ...post, commentCount: replyCounts[post.id] ?? post.commentCount }}
                         onReact={() => {
-                          /* Voting is unavailable inside local Circle activity too. */
+                          /* Device-only posts cannot be voted on. */
                         }}
-                        authorName={item.authorName}
+                        authorName={post.authorName || currentDisplayName}
                       />
                     ))}
                   </div>

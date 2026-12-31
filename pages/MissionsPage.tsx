@@ -6,10 +6,13 @@ import { useHabits } from "@/hooks/use-habits";
 import { computeCategoryStats, computeCompletionRate } from "@/lib/mission-stats";
 import { formatLocalDate, parseLocalDateInput } from "@/lib/local-date";
 import { useDatabase } from "@/hooks/use-database";
+import { useMyPosts } from "@/hooks/use-my-posts";
+import { MilestoneResources } from "@/components/pathway/MilestoneResources";
+import { safeMissionLinkUrl } from "@/lib/mission-link";
 import { MissionCategory, MissionAttachment } from "@/lib/types";
 import { format } from "date-fns";
 import {
-  Rocket, Plus, Calendar, Target, CheckCircle2, X, Edit, Trash, PlusCircle, ArrowLeft, Sparkles, BrainCircuit, Link as LinkIcon, RefreshCw
+  Rocket, Calendar, Target, CheckCircle2, X, Edit, Trash, PlusCircle, ArrowLeft, Sparkles, BrainCircuit, Link as LinkIcon, RefreshCw
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -41,17 +44,6 @@ const CATEGORY_COLORS: Record<MissionCategory, string> = {
   Other: "bg-muted text-muted-foreground border-border",
 };
 
-
-function safeMissionLinkUrl(raw: string): string | null {
-  try {
-    const parsed = new URL(raw.trim());
-    return (parsed.protocol === "https:" || parsed.protocol === "http:") && !parsed.username && !parsed.password
-      ? parsed.href
-      : null;
-  } catch {
-    return null;
-  }
-}
 
 // Loads personality recommendations instantly with local IDB cache fallback.
 async function fetchPersonalityRecommendation(user: AppUser): Promise<string | null> {
@@ -89,6 +81,7 @@ export function MissionsPage() {
   // (mission.progress is maintained by milestone toggles).
   const categoryStats = computeCategoryStats(missions);
   const { brains } = useDatabase();
+  const { posts: myPosts } = useMyPosts(user?.uid ?? user?.id ?? null);
   const [filter, setFilter] = useState("all");
   const [selectedMissionId, setSelectedMissionId] = useState<string | null>(null);
   const [isNewOpen, setIsNewOpen] = useState(false);
@@ -343,8 +336,8 @@ export function MissionsPage() {
           </Button>
           <Dialog open={isNewOpen} onOpenChange={handleNewOpenChange}>
             <DialogTrigger asChild>
-              <Button className="gap-2">
-                <Plus className="w-4 h-4" />
+              <Button className="shrink-0" aria-label="New Pathway">
+                <span className="sm:hidden">New</span>
                 <span className="hidden sm:inline">New Pathway</span>
               </Button>
             </DialogTrigger>
@@ -723,6 +716,20 @@ export function MissionsPage() {
                             
                             {expandedMilestoneId === ms.id && (
                               <div className="pl-9 pr-2 pb-2 space-y-3 mt-2 animate-in fade-in slide-in-from-top-2">
+                                <MilestoneResources
+                                  resources={ms.resources ?? []}
+                                  brains={brains}
+                                  posts={myPosts}
+                                  onChange={(resources) =>
+                                    updateMilestone(ms.id, { resources }).catch((error) => {
+                                      toast({
+                                        title: "Couldn't update attachments",
+                                        description: error instanceof Error ? error.message : "Please try again.",
+                                        variant: "destructive",
+                                      });
+                                    })
+                                  }
+                                />
                                 <Textarea 
                                   placeholder="Add notes, reflections, or evidence of completion..." 
                                   className="min-h-[80px] bg-muted/30"
@@ -730,8 +737,7 @@ export function MissionsPage() {
                                   onChange={(e) => setMilestoneNotes({...milestoneNotes, [ms.id]: e.target.value})}
                                 />
                                 <div className="flex items-center justify-between gap-2">
-                                  <span className="text-xs text-muted-foreground">Attach a Brain or link via Edit Mission above.</span>
-                                  <Button size="sm" className="h-7 text-xs" onClick={() => handleSaveMilestoneNotes(ms.id)}>Save Notes</Button>
+                                  <Button size="sm" className="ml-auto h-7 text-xs" onClick={() => handleSaveMilestoneNotes(ms.id)}>Save Notes</Button>
                                 </div>
                               </div>
                             )}

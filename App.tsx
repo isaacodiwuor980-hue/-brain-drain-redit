@@ -5,6 +5,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/lib/theme";
 import { AppShell } from "@/components/layout/AppShell";
+import { useActivitySignal } from "@/hooks/use-activity-signal";
 import { ReportBugModal } from "./ReportBugModal";
 import { useShortcuts } from "@/hooks/use-shortcuts";
 import { useMissionReminders } from "@/hooks/use-mission-reminders";
@@ -333,6 +334,7 @@ function Router() {
   useMissionReminders();
   useSessionAnalytics();
   useRouteAnalytics();
+  useActivitySignal();
 
   return (
     <AppShell>

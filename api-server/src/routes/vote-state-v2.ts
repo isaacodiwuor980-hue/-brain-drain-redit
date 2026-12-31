@@ -6,7 +6,6 @@ import { SupabaseError, supabase } from "../lib/supabase";
 import { parseSupabaseErrorBody } from "../lib/http-errors";
 import { requireAuth } from "../middleware/auth";
 import { requireMappedIdentity } from "../middleware/identity-map";
-import { requireRecentAuthentication } from "../middleware/recent-auth";
 import { requireServerFeature } from "../middleware/server-feature-flag";
 
 const router: IRouter = Router();
@@ -169,6 +168,10 @@ function databaseFailure(res: Response, error: unknown) {
       res.status(400).json({ error: "Invalid vote request.", code: "INVALID_VOTE_REQUEST" });
       return;
     }
+    if (code === "42501" && /own post/i.test(message)) {
+      res.status(403).json({ error: "You cannot vote on your own post.", code: "SELF_VOTE" });
+      return;
+    }
   }
   unavailable(res);
 }
@@ -211,6 +214,16 @@ async function writeOwnVote(req: Request, res: Response) {
   const targetType = req.params.targetType as "post" | "comment";
   const input = parsedBody.data;
   try {
+    // Authors cannot vote on their own post. Removing a position stays allowed.
+    if (targetType === "post" && input.direction !== null) {
+      const [post] = await supabase.get<{ user_id: string }>("posts", {
+        select: "user_id", filters: { id: `eq.${parsedId.data}` }, limit: 1,
+      });
+      if (post?.user_id === req.mappedUserId) {
+        res.status(403).json({ error: "You cannot vote on your own post.", code: "SELF_VOTE" });
+        return;
+      }
+    }
     const result = await supabase.rpc<unknown>("set_weighted_reaction_two_step", {
       p_user_id: req.mappedUserId,
       p_target_type: targetType,
@@ -257,8 +270,9 @@ for (const targetType of ["post", "comment"] as const) {
     targetFeatureGate(targetType),
     requireServerFeature(contentFeature),
     requireServerFeature("weighted_votes_v2"),
+    // No recent-password rule: a vote is reversible, and the rule would block
+    // everyone who signed in more than five minutes ago.
     requireAuth,
-    requireRecentAuthentication,
     requireMappedIdentity,
     postOnlyWeightedVoteGate(targetType),
     (req, res) => {

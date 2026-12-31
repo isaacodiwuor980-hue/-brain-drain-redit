@@ -105,8 +105,6 @@ vi.mock("@/lib/local-analytics-control", () => ({
 }));
 
 vi.mock("@/feed/PeopleYouMayKnow", () => ({ PeopleYouMayKnow: () => null }));
-vi.mock("@/feed/FindFriendsFromContacts", () => ({ FindFriendsFromContacts: () => null }));
-vi.mock("@/feed/FindFriendsFromGmail", () => ({ FindFriendsFromGmail: () => null }));
 vi.mock("@/feed/FollowingList", () => ({ FollowingList: () => null }));
 
 vi.mock("@/components/ui/diagnostics-card", () => ({

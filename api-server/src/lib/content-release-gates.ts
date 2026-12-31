@@ -7,9 +7,13 @@
  * cannot override these approvals.
  */
 export const CONTENT_RELEASE_GATES = Object.freeze({
-  postModerationOperations: false,
+  // Switched on by the owner on 2026-12-31 so published posts can be hidden.
+  postModerationOperations: true,
+  // Authors removing their own post: remove_own_post_v1 is not in the database yet.
+  ownPostRemoval: false,
   tsrgCandidateSnapshots: false,
-  sharedPosts: false,
+  // Posts and voting switched on by the owner on 2026-12-29.
+  sharedPosts: true,
   savedPosts: false,
   userBlocks: false,
   accountLifecycle: false,
@@ -25,10 +29,11 @@ export const CONTENT_RELEASE_GATES = Object.freeze({
   profileFieldVisibility: false,
   following: false,
   legacyTopicDiscovery: false,
-  weightedVotes: false,
+  weightedVotes: true,
   brainSnapshotCas: false,
   brainCollaboration: false,
   mentorship: false,
   feedInterestTracking: false,
-  mutualMatch: false,
+  // Switched on by the owner on 2026-12-28 after its database changes were applied.
+  mutualMatch: true,
 });

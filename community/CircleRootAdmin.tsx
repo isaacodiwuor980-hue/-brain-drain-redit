@@ -605,7 +605,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
         <Button
           variant="outline"
           size="sm"
-          className="w-full mt-4 flex items-center gap-2 border-primary/20 hover:bg-primary/5 text-primary"
+          className="flex items-center gap-2 border-primary/20 hover:bg-primary/5 text-primary"
         >
           <Shield className="w-4 h-4" />
           {canApproveMembers ? "Circle settings" : "Circle info"}
@@ -705,7 +705,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                           community?.description ||
                           "No description yet."}
                       </p>
-                      {community?.charter?.scope && (
+                      {community?.charter?.scope && community.charter.scope !== community.description && (
                         <p className="text-sm text-muted-foreground">{community.charter.scope}</p>
                       )}
                       {community?.charter?.mission && community?.description && (
@@ -1615,7 +1615,7 @@ const FEATURE_CARDS = [
   },
   {
     name: "Polls",
-    reason: "Circle polls need an authorisation-verified vote path; only feed voting exists today.",
+    reason: "Circle polls are built but stay off until their database change is approved.",
   },
 ] as const;
 

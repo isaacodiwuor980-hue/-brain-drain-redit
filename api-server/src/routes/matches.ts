@@ -30,11 +30,14 @@ import { requireMappedIdentity } from "../middleware/identity-map";
 import { requireServerFeature } from "../middleware/server-feature-flag";
 import {
   computeMatchScore,
+  withCustomers,
   explainMatch,
   normalizeBfi10,
   type MatchInputs,
   type OceanTraits,
 } from "../../../lib/mutual-match/score";
+import { cleanDna, cleanLanguages, DNA_VERSION, MAX_LANGUAGES, type MatchPreferences } from "../../../lib/mutual-match/preferences";
+import { canonicalTags, tagVariants } from "../../../lib/mutual-match/tags";
 import { normalizeHistogram } from "../../../lib/mutual-match/activity";
 import {
   cellsFromLatLng,
@@ -168,11 +171,13 @@ router.get(
           select: SIGNAL_COLUMNS,
           filters: { id: `eq.${me}` },
         }),
+        // Personality only refines the ranking. A database without the table
+        // (or a failed read) must score as neutral, never break matching.
         supabase.getOne<PersonalityRow>("personality_results", {
           select: "user_id,openness,conscientiousness,extraversion,agreeableness,neuroticism",
           filters: { user_id: `eq.${me}` },
           order: { column: "created_at", ascending: false },
-        }),
+        }).catch(() => null),
       ]);
 
       if (caller?.mutual_match_opt_in !== true) {
@@ -182,18 +187,16 @@ router.get(
 
       const ring6 = localRingRes6(caller?.h3_res6 ?? null);
       const ring8 = localRingRes8(caller?.h3_res8 ?? null);
-      const myOffers = asTagArray(caller?.offers_tags);
-      const myNeeds = asTagArray(caller?.needs_tags);
 
-      // The v2 candidate RPC applies reciprocal offer/need variants,
-      // discoverability and bilateral user_blocks exclusion in SQL. Any
-      // failure must refuse to rank an unverified candidate pool.
+      // The candidate RPC is the fail-closed boundary: it enforces
+      // discoverability and bilateral user_blocks exclusion, so any failure
+      // here must refuse to serve rather than rank an unverified pool.
       let candidateIds: string[];
       try {
         const ids = await supabase.rpc<unknown>("mutual_match_candidates_v2", {
           p_uid: me,
-          p_offer_variants: myOffers,
-          p_need_variants: myNeeds,
+          p_offer_variants: tagVariants(asTagArray(caller?.offers_tags)),
+          p_need_variants: tagVariants(asTagArray(caller?.needs_tags)),
           p_ring6: ring6,
           p_ring8: ring8,
           p_limit: CANDIDATE_POOL,
@@ -216,13 +219,14 @@ router.get(
         return;
       }
 
-      const [rows, oceanByUser] = await Promise.all([
+      const [rows, oceanByUser, preferences] = await Promise.all([
         supabase.get<SignalRow>("profiles", {
           select: SIGNAL_COLUMNS,
-          filters: { id: inFilter(candidateIds), mutual_match_opt_in: "eq.true" },
+          filters: { id: inFilter(candidateIds), is_discoverable: "eq.true", mutual_match_opt_in: "eq.true" },
           limit: CANDIDATE_POOL,
         }),
         fetchOceans(candidateIds),
+        fetchPreferences([me, ...candidateIds]),
       ]);
       // oceanByUser maps every fetched user to traits or null (neutral);
       // missing key → no personality row → also neutral.
@@ -230,17 +234,21 @@ router.get(
       const myOcean = latestOcean(callerPersonality ?? undefined);
       const myComm = normalizeCommVector(caller?.comm_vector ?? null);
       const myHourly = normalizeHistogram(caller?.hourly_activity ?? null);
+      const myOffers = canonicalTags(asTagArray(caller?.offers_tags));
+      const myNeeds = canonicalTags(asTagArray(caller?.needs_tags));
       const myTrust = asTrust(caller?.trust_score ?? 0.5);
       const myH3 = caller?.h3_res8 ?? null;
 
       const matches = rows.map((row) => {
         const h3GridDistance =
           myH3 && row.h3_res8 ? gridDistanceRes8(myH3, row.h3_res8) : null;
+        const theirOffers = canonicalTags(asTagArray(row.offers_tags));
+        const theirNeeds = canonicalTags(asTagArray(row.needs_tags));
         const inputs: MatchInputs = {
           myOffers,
           myNeeds,
-          theirOffers: asTagArray(row.offers_tags),
-          theirNeeds: asTagArray(row.needs_tags),
+          theirOffers,
+          theirNeeds,
           myOcean,
           theirOcean: oceanByUser.get(row.id) ?? null,
           myCommVector: myComm,
@@ -250,10 +258,16 @@ router.get(
           myH3Res8: myH3,
           theirH3Res8: row.h3_res8 ?? null,
           h3GridDistance,
+          sameRegion: Boolean(caller?.h3_res6 && caller.h3_res6 === row.h3_res6),
           myTrust,
           theirTrust: asTrust(row.trust_score),
+          myLanguages: preferences.get(me)?.languages,
+          theirLanguages: preferences.get(row.id)?.languages,
+          myDna: preferences.get(me)?.dna,
+          theirDna: preferences.get(row.id)?.dna,
         };
         const result = computeMatchScore(inputs);
+        const exchange = withCustomers(myOffers, myNeeds, theirOffers, theirNeeds);
         const metres =
           myH3 && row.h3_res8 ? distanceMetersRes8(myH3, row.h3_res8) : null;
         const displayName = row.display_name?.trim() || row.username;
@@ -266,13 +280,18 @@ router.get(
           breakdown: result.breakdown,
           isMutual: result.isMutual,
           matchedTags: result.matchedTags,
+          youGet: myNeeds.filter((tag) => exchange.theirOffers.includes(tag)),
+          theyGet: theirNeeds.filter((tag) => exchange.myOffers.includes(tag)),
           distanceMeters: metres === null ? null : Math.round(metres / 100) * 100,
           reasons: explainMatch(result, displayName),
         };
       });
 
-      // Deterministic order: score desc, then userId asc for exact ties.
+      // Mutual benefit first: two-way, then one-way, then nearby with no
+      // exchange; within each, score then userId.
+      const benefit = (m: (typeof matches)[number]) => Number(m.youGet.length > 0) + Number(m.theyGet.length > 0);
       matches.sort((a, b) => {
+        if (benefit(b) !== benefit(a)) return benefit(b) - benefit(a);
         if (b.score !== a.score) return b.score - a.score;
         return a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0;
       });
@@ -308,9 +327,43 @@ router.get(
   },
 );
 
+interface PreferenceRow {
+  user_id: string;
+  languages: unknown;
+  dna: unknown;
+  dna_version: string | null;
+}
+
+function toPreferences(row: PreferenceRow): MatchPreferences {
+  return {
+    languages: cleanLanguages(row.languages),
+    // Answers to an older set of questions are not comparable.
+    dna: row.dna_version === DNA_VERSION ? cleanDna(row.dna) : {},
+  };
+}
+
+/** Optional signals: an unreadable table ranks everyone as if nobody filled it in. */
+async function fetchPreferences(ids: string[]): Promise<Map<string, MatchPreferences>> {
+  const results = await Promise.all(
+    chunk(ids, PERSONALITY_CHUNK).map((part) =>
+      supabase.get<PreferenceRow>("match_preferences", {
+        select: "user_id,languages,dna,dna_version",
+        filters: { user_id: inFilter(part) },
+        limit: part.length,
+      }).catch((): PreferenceRow[] => []),
+    ),
+  );
+  const byUser = new Map<string, MatchPreferences>();
+  for (const rows of results) {
+    for (const row of rows ?? []) byUser.set(row.user_id, toPreferences(row));
+  }
+  return byUser;
+}
+
 /** Latest BFI-10 row per candidate; corrupt latest rows stay null (neutral). */
 async function fetchOceans(ids: string[]): Promise<Map<string, OceanTraits | null>> {
   const oceans = new Map<string, OceanTraits | null>();
+  // Same rule as the caller's own row: unreadable personality is neutral.
   const results = await Promise.all(
     chunk(ids, PERSONALITY_CHUNK).map((part) =>
       supabase.get<PersonalityRow>("personality_results", {
@@ -319,7 +372,7 @@ async function fetchOceans(ids: string[]): Promise<Map<string, OceanTraits | nul
         filters: { user_id: inFilter(part) },
         order: { column: "created_at", ascending: false },
         limit: 500,
-      }),
+      }).catch((): PersonalityRow[] => []),
     ),
   );
   for (const rows of results) {
@@ -358,8 +411,8 @@ async function fetchHandshakeStates(
       select: "user_low_id,user_high_id,initiated_by,status",
       filters: {
         or:
-          `(and(user_low_id.eq.${callerId},user_high_id${inPart}),` +
-          `and(user_high_id.eq.${callerId},user_low_id${inPart}))`,
+          `(and(user_low_id.eq.${callerId},user_high_id.${inPart}),` +
+          `and(user_high_id.eq.${callerId},user_low_id.${inPart}))`,
       },
       limit: candidateIds.length,
     });
@@ -427,21 +480,13 @@ router.post(
       return;
     }
     try {
-      const outcome = await supabase.rpc<string>("set_mutual_match_h3_cells_v1", {
-        p_uid: req.mappedUserId!,
-        p_h3_res8: cells.res8,
-        p_h3_res6: cells.res6,
-      });
-      if (outcome === "profile_missing") {
+      const updatedIds = await supabase.updateMatchingIds(
+        "profiles",
+        { id: req.mappedUserId! },
+        { h3_res8: cells.res8, h3_res6: cells.res6 },
+      );
+      if (updatedIds.length === 0) {
         res.status(409).json({ error: "Create your profile first", code: "PROFILE_REQUIRED" });
-        return;
-      }
-      if (outcome === "consent_required") {
-        res.status(403).json({ error: "Mutual-match consent changed before location was saved", code: "MATCHING_CONSENT_REQUIRED" });
-        return;
-      }
-      if (outcome !== "updated") {
-        res.status(502).json({ error: "Location could not be saved" });
         return;
       }
       res.json({ source: "supabase", cells: { res8: cells.res8, res6: cells.res6 } });
@@ -457,8 +502,8 @@ router.post(
 );
 
 /**
- * POST /matches/activity — bump one chronotype bucket for the caller's
- * local hour (client-supplied but strictly bounded 0..23; the bucket only
+ * POST /matches/activity — bump one chronotype bucket for the current
+ * UTC hour (client-supplied but strictly bounded 0..23; the bucket only
  * affects the caller's own signal).
  */
 router.post(
@@ -564,8 +609,8 @@ router.post(
           select: "id,mutual_match_opt_in",
           filters: { id: `eq.${me}` },
         }),
-        supabase.getOne<{ id: string; mutual_match_opt_in: boolean }>("profiles", {
-          select: "id,mutual_match_opt_in",
+        supabase.getOne<{ id: string; mutual_match_opt_in: boolean; is_discoverable: boolean }>("profiles", {
+          select: "id,mutual_match_opt_in,is_discoverable",
           filters: { id: `eq.${otherId}` },
         }),
       ]);
@@ -580,7 +625,7 @@ router.post(
         res.status(403).json({ error: "Enable mutual matching in Privacy settings first", code: "MATCHING_CONSENT_REQUIRED" });
         return;
       }
-      if (!otherProfile || otherProfile.mutual_match_opt_in !== true) {
+      if (!otherProfile || otherProfile.mutual_match_opt_in !== true || otherProfile.is_discoverable !== true) {
         res.status(404).json({ error: "Match not found", code: "MATCH_NOT_FOUND" });
         return;
       }
@@ -621,6 +666,66 @@ router.post(
         return;
       }
       throw error;
+    }
+  },
+);
+
+const PreferencesSchema = z.object({
+  languages: z.array(z.string().max(8)).max(MAX_LANGUAGES),
+  dna: z.record(z.string().max(32), z.string().max(32)),
+}).strict();
+
+router.get(
+  "/matches/preferences",
+  requireMutualMatchRelease,
+  requireAuth,
+  requireMappedIdentity,
+  requireMutualMatchServerFeature,
+  async (req, res) => {
+    try {
+      const row = await supabase.getOne<PreferenceRow>("match_preferences", {
+        select: "user_id,languages,dna,dna_version",
+        filters: { user_id: `eq.${req.mappedUserId!}` },
+      });
+      res.json(row ? toPreferences(row) : { languages: [], dna: {} });
+    } catch {
+      // Includes a database that does not have the table yet.
+      res.status(404).json({ error: "Match preferences are not available", code: "FEATURE_UNAVAILABLE" });
+    }
+  },
+);
+
+router.put(
+  "/matches/preferences",
+  requireMutualMatchRelease,
+  requireAuth,
+  requireMappedIdentity,
+  requireMutualMatchServerFeature,
+  async (req, res) => {
+    const parsed = PreferencesSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Invalid preferences" });
+      return;
+    }
+    const saved: MatchPreferences = {
+      languages: cleanLanguages(parsed.data.languages),
+      dna: cleanDna(parsed.data.dna),
+    };
+    try {
+      const outcome = await supabase.rpc<string>("set_match_preferences_v1", {
+        p_uid: req.mappedUserId!,
+        p_languages: saved.languages,
+        p_dna: saved.dna,
+        p_dna_version: DNA_VERSION,
+      });
+      if (outcome === "consent_required") {
+        res.status(403).json({ error: "Enable mutual matching in Privacy settings first", code: "MATCHING_CONSENT_REQUIRED" });
+        return;
+      }
+      if (outcome !== "saved") throw new Error("Unexpected outcome");
+      res.json(saved);
+    } catch {
+      res.status(503).json({ error: "Preferences could not be saved", code: "PREFERENCES_UNAVAILABLE" });
     }
   },
 );

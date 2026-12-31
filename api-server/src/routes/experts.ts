@@ -19,6 +19,7 @@
 import { randomUUID } from "node:crypto";
 import { Router, type IRouter } from "express";
 import { z } from "zod";
+import { canonicalDomain, CREDENTIAL_DOMAINS } from "../../../lib/expertise/labels";
 import { supabase, SupabaseError } from "../lib/supabase";
 import { escapePostgRESTLikePattern } from "../lib/validators";
 import { requireAuth, optionalAuth } from "../middleware/auth";
@@ -391,6 +392,8 @@ router.post("/experts/:id/submit", requireAuth, requireMappedIdentity, async (re
 const AdminReviewSchema = z.object({
   decision: z.enum(["verified", "rejected"]),
   notes: z.string().max(2000).optional(),
+  /** Fields the reviewer actually checked. Verifying a person does not verify every tag they typed. */
+  approvedTags: z.array(z.string().trim().min(1).max(50)).max(20).optional(),
 });
 
 /**
@@ -422,7 +425,19 @@ router.post("/experts/:id/verify", requireAuth, requireRecentAuthentication, req
   }
 
   try {
+    let approved: string[] | null = null;
+    if (parsed.data.decision === "verified") {
+      const application = await supabase.getOne<{ expertise_tags: string[] | null }>("experts", {
+        select: "expertise_tags", filters: { id: `eq.${id}` },
+      });
+      const requested = application?.expertise_tags ?? [];
+      const listed = parsed.data.approvedTags && new Set(parsed.data.approvedTags.map(canonicalDomain));
+      // Medicine, law and finance are granted only when the reviewer names them.
+      approved = requested.filter((tag) =>
+        listed ? listed.has(canonicalDomain(tag)) : !CREDENTIAL_DOMAINS.has(canonicalDomain(tag)));
+    }
     const changes: Record<string, unknown> = {
+      ...(approved ? { expertise_tags: approved } : {}),
       credential_status: parsed.data.decision,
       reviewed_by: req.mappedUserId!,
       reviewed_at: new Date().toISOString(),
@@ -438,7 +453,7 @@ router.post("/experts/:id/verify", requireAuth, requireRecentAuthentication, req
       res.status(409).json({ error: "Application is not pending review" });
       return;
     }
-    res.json({ ok: true, status: parsed.data.decision });
+    res.json({ ok: true, status: parsed.data.decision, ...(approved ? { approvedTags: approved } : {}) });
   } catch (error) {
     if (error instanceof SupabaseError) {
       req.log?.error?.({ status: error.status }, "Expert admin review failed");

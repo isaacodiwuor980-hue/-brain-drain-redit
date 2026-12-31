@@ -1320,6 +1320,11 @@ export const idb = {
           fail(new Error("Branch does not belong to this Brain."));
           return;
         }
+        if ((currentBrain as { releaseImmutability?: boolean }).releaseImmutability) {
+          // Same words as FROZEN_MESSAGE in brain-freeze.ts, which imports this module.
+          fail(new Error("This Brain is released and frozen on this device (Release Immutability). Turn the setting off in Brain Settings to edit it."));
+          return;
+        }
         try {
           let preparedBrain = currentBrain;
           if (prepare) {
@@ -1864,6 +1869,11 @@ export const idb = {
 
         if (brain.localOwnerId !== ownerId || brain.__cloudMetadataOnly) {
           abortWith(new Error("Brain belongs to another or unverified account."));
+          return;
+        }
+
+        if ((brain as { releaseImmutability?: boolean }).releaseImmutability) {
+          abortWith(new Error("This Brain is released and frozen on this device. Turn Release Immutability off to merge."));
           return;
         }
 
