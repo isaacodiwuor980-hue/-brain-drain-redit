@@ -78,7 +78,9 @@ export function circleAboutRows(community: Community | undefined): CircleAboutRo
     rows.push({ label: "Language", value: community.language.trim() });
   if (community.location?.trim())
     rows.push({ label: "Location", value: community.location.trim() });
-  if (community.createdBy?.trim()) rows.push({ label: "Created by", value: community.createdBy });
+  // Internal ids (guest or account ids) are not names, so they are not shown.
+  if (community.createdBy?.trim() && !/^(guest|user)[-_]|^[0-9a-f-]{20,}$/i.test(community.createdBy.trim()))
+    rows.push({ label: "Created by", value: community.createdBy });
   return rows;
 }
 

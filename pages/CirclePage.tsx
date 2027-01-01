@@ -521,9 +521,9 @@ function CircleView({ circleId }: { circleId: string }) {
       )}
 
       {/* Group header: cover, overlapping avatar, name, privacy · members · role. */}
-      <div className="relative mt-4">
+      <div className="relative mt-3">
         <div
-          className="h-40 w-full bg-gradient-to-r from-primary/25 via-primary/10 to-transparent bg-cover bg-center md:h-56"
+          className="h-28 w-full bg-gradient-to-r from-primary/25 via-primary/10 to-transparent bg-cover bg-center md:h-56"
           style={(() => {
             const safeCoverUrl = safeCssImageUrl(community.coverImage || community.image);
             return safeCoverUrl ? { backgroundImage: `url("${safeCoverUrl}")` } : undefined;
@@ -531,12 +531,12 @@ function CircleView({ circleId }: { circleId: string }) {
           aria-hidden="true"
         />
         <div className="space-y-3 px-6 pt-0 md:px-10">
-          <div className="-mt-12 flex flex-wrap items-end justify-between gap-4">
-            <div className="flex items-end gap-4">
-              <div className="flex h-24 w-24 items-center justify-center rounded-full border-4 border-background bg-card text-primary shadow-sm">
+          <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+            <div className="flex min-w-0 flex-col items-start gap-2 md:flex-row md:items-end md:gap-4">
+              <div className="-mt-12 flex h-24 w-24 shrink-0 items-center justify-center rounded-full border-4 border-background bg-card text-primary shadow-sm">
                 {circleIcon(community.icon)}
               </div>
-              <div className="pb-1">
+              <div className="min-w-0 md:pb-1">
                 <h1 className="text-2xl font-bold md:text-3xl">{community.name}</h1>
                 <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                   <span>{privacy.label}</span>
@@ -556,7 +556,7 @@ function CircleView({ circleId }: { circleId: string }) {
                 </p>
               </div>
             </div>
-            <div className="w-full max-w-[220px]">
+            <div className="w-full md:max-w-[220px]">
               <MembershipButton
                 community={community}
                 isJoining={isJoining}
@@ -607,7 +607,7 @@ function CircleView({ circleId }: { circleId: string }) {
       <div
         role="tablist"
         aria-label="Circle sections"
-        className="mt-6 flex gap-1 overflow-x-auto border-b px-6 md:px-10"
+        className="mt-4 flex gap-1 overflow-x-auto border-b px-2 scrollbar-hide md:px-10"
         onKeyDown={(event) => {
           const tabs = CIRCLE_PAGE_TABS;
           const currentIndex = tabs.findIndex((tab) => tab.id === activeTab);
@@ -637,7 +637,7 @@ function CircleView({ circleId }: { circleId: string }) {
               aria-controls={`circle-panel-${tab.id}`}
               tabIndex={selected ? 0 : -1}
               onClick={() => setActiveTab(tab.id)}
-              className={`whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
+              className={`flex-1 whitespace-nowrap border-b-2 px-2 py-2.5 text-sm md:flex-none md:px-4 font-medium transition-colors ${
                 selected
                   ? "border-primary text-primary"
                   : "border-transparent text-muted-foreground hover:text-foreground"
@@ -645,7 +645,7 @@ function CircleView({ circleId }: { circleId: string }) {
             >
               {tab.label}
               {tab.id === "files" && (
-                <span className="ml-1 text-[10px] font-normal text-muted-foreground">
+                <span className="ml-1 hidden text-[10px] font-normal text-muted-foreground md:inline">
                   not available
                 </span>
               )}
@@ -654,7 +654,7 @@ function CircleView({ circleId }: { circleId: string }) {
         })}
       </div>
 
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 px-6 py-6 md:grid-cols-[minmax(0,1fr)_280px] md:px-10">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 px-4 py-4 md:grid-cols-[minmax(0,1fr)_280px] md:px-10 md:py-6">
         <div
           className="space-y-6"
           role="tabpanel"
@@ -738,7 +738,7 @@ function CircleView({ circleId }: { circleId: string }) {
                       type="button"
                       size="sm"
                       variant="outline"
-                      className="h-7 rounded-full text-xs gap-1"
+                      className="h-8 rounded-full border-transparent text-xs gap-1 text-primary"
                       onClick={() => setIsComposerOpen(true)}
                     >
                       <Plus className="h-3.5 w-3.5" /> New Circle post
@@ -764,6 +764,7 @@ function CircleView({ circleId }: { circleId: string }) {
                           /* Device-only posts cannot be voted on. */
                         }}
                         authorName={post.authorName || currentDisplayName}
+                        hideCircleLabel
                       />
                     ))}
                   </div>
@@ -1051,7 +1052,7 @@ function CircleView({ circleId }: { circleId: string }) {
         </div>
 
         {/* Right rail: about summary, member preview, Circle menu. */}
-        <aside className="space-y-4">
+        <aside className={`space-y-4 ${activeTab === "discussion" ? "" : "hidden md:block"}`}>
           <section className="space-y-2 rounded-[16px] border p-4">
             <h2 className="text-sm font-semibold">About</h2>
             <p className="text-sm text-muted-foreground">{privacy.summary}</p>

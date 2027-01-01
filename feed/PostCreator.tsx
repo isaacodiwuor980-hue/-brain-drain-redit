@@ -852,7 +852,7 @@ export function PostCreator({
       <Dialog open={isOpen} onOpenChange={(open) => !open && !isPublishing && handleClose()}>
         <DialogContent
           id="q-and-a-post-creator-dialog"
-          className="max-w-2xl max-h-[92vh] flex flex-col bg-card border-border/50 sm:rounded-[20px] p-0 overflow-hidden shadow-2xl"
+          className="max-w-2xl max-h-[92dvh] flex flex-col gap-0 bg-card border-border/50 sm:rounded-[20px] p-0 overflow-hidden shadow-2xl"
         >
           {/* E3: labelled-local draft resume banner. */}
           {localDraft && (
@@ -869,7 +869,7 @@ export function PostCreator({
             </div>
           )}
           {/* Top Quora/Reddit Segmented Navigation Bar */}
-          <div className="border-b border-border/50 bg-muted/20 px-6 pt-4 pb-3">
+          <div className="border-b border-border/50 px-4 pt-4 pb-3 sm:px-6">
             <div className="flex items-center justify-between gap-2 mb-3">
               <DialogTitle className="text-base sm:text-lg font-bold text-foreground tracking-tight flex items-center gap-2">
                 {postType === "question" && (
@@ -919,13 +919,13 @@ export function PostCreator({
                   triggerHaptic("selection");
                   setPostType("post");
                 }}
-                className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                className={`flex items-center justify-center gap-1.5 py-2 px-1 rounded-lg text-xs sm:gap-2 sm:px-3 sm:text-sm font-semibold transition-all cursor-pointer ${
                   postType === "post"
                     ? "bg-background text-foreground shadow-sm border border-border/40"
                     : "text-muted-foreground hover:text-foreground hover:bg-muted/30"
                 }`}
               >
-                <PenSquare className="w-4 h-4 text-primary" />
+                <PenSquare className="w-4 h-4 text-primary shrink-0" />
                 <span>Post</span>
               </button>
 
@@ -936,13 +936,13 @@ export function PostCreator({
                   triggerHaptic("selection");
                   setPostType("question");
                 }}
-                className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                className={`flex items-center justify-center gap-1.5 py-2 px-1 rounded-lg text-xs sm:gap-2 sm:px-3 sm:text-sm font-semibold transition-all cursor-pointer ${
                   postType === "question"
                     ? "bg-background text-foreground shadow-sm border border-border/40"
                     : "text-muted-foreground hover:text-foreground hover:bg-muted/30"
                 }`}
               >
-                <CircleHelp className="w-4 h-4 text-amber-500" />
+                <CircleHelp className="w-4 h-4 text-amber-500 shrink-0" />
                 <span>Question</span>
               </button>
 
@@ -953,13 +953,13 @@ export function PostCreator({
                   triggerHaptic("selection");
                   setPostType("answer");
                 }}
-                className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                className={`flex items-center justify-center gap-1.5 py-2 px-1 rounded-lg text-xs sm:gap-2 sm:px-3 sm:text-sm font-semibold transition-all cursor-pointer ${
                   postType === "answer"
                     ? "bg-background text-foreground shadow-sm border border-border/40"
                     : "text-muted-foreground hover:text-foreground hover:bg-muted/30"
                 }`}
               >
-                <MessageSquare className="w-4 h-4 text-sky-500" />
+                <MessageSquare className="w-4 h-4 text-sky-500 shrink-0" />
                 <span>Answer</span>
               </button>
 
@@ -971,13 +971,13 @@ export function PostCreator({
                   triggerHaptic("selection");
                   setPostType("note");
                 }}
-                className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                className={`flex items-center justify-center gap-1.5 py-2 px-1 rounded-lg text-xs sm:gap-2 sm:px-3 sm:text-sm font-semibold transition-all cursor-pointer ${
                   postType === "note"
                     ? "bg-background text-foreground shadow-sm border border-border/40"
                     : "text-muted-foreground hover:text-foreground hover:bg-muted/30"
                 }`}
               >
-                <StickyNote className="w-4 h-4 text-emerald-500" />
+                <StickyNote className="w-4 h-4 text-emerald-500 shrink-0" />
                 <span>Note</span>
               </button>
             </div>
@@ -985,7 +985,7 @@ export function PostCreator({
 
           {/* Audience is explicit and private by default. Circle membership is rechecked server-side. */}
           {POST_AUDIENCE_UI_RELEASE_APPROVED && (
-            <div className="flex flex-col gap-2 border-b border-border/40 px-6 py-3 sm:flex-row sm:items-center">
+            <div className="flex flex-col gap-2 border-b border-border/40 px-4 py-3 sm:flex-row sm:items-center sm:px-6">
               <div className="min-w-0 flex-1">
                 <Label
                   htmlFor="post-audience"
@@ -1037,7 +1037,7 @@ export function PostCreator({
           )}
 
           {/* Main Scrollable Body */}
-          <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 space-y-4 sm:px-6">
             {/* ======================================================== */}
             {/* 1. QUESTION FORMAT (Quora / Reddit Style)                 */}
             {/* ======================================================== */}
@@ -1077,7 +1077,7 @@ export function PostCreator({
                       <SelectValue placeholder="Select a Circle" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="general">🌍 General Feed</SelectItem>
+                      <SelectItem value="general">General Feed</SelectItem>
                       {communities.map((c) => (
                         <SelectItem key={c.id} value={c.id}>
                           c/{c.name}
@@ -1085,10 +1085,12 @@ export function PostCreator({
                       ))}
                     </SelectContent>
                   </Select>
-                  <p role="status" className="mt-1.5 text-[11px] text-muted-foreground">
+                  {selectedCommunityId && (
+                    <p role="status" className="mt-1.5 text-[11px] text-muted-foreground">
                     Shared Circle delivery is paused while cross-account membership and post access
                     are verified. This selection is currently a local label.
                   </p>
+                  )}
                 </div>
 
                 {/* Question Title Input */}
@@ -1674,7 +1676,7 @@ export function PostCreator({
                       <SelectValue placeholder="Choose a Circle" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="general">🌍 General Feed</SelectItem>
+                      <SelectItem value="general">General Feed</SelectItem>
                       {communities.map((circle) => (
                         <SelectItem key={circle.id} value={circle.id}>
                           c/{circle.name}
@@ -1682,10 +1684,12 @@ export function PostCreator({
                       ))}
                     </SelectContent>
                   </Select>
-                  <p role="status" className="mt-1.5 text-[11px] text-muted-foreground">
+                  {selectedCommunityId && (
+                    <p role="status" className="mt-1.5 text-[11px] text-muted-foreground">
                     Shared Circle delivery is paused while cross-account membership and post access
                     are verified. This selection is currently a local label.
                   </p>
+                  )}
                 </div>
 
                 <div className="flex gap-2">
@@ -1858,7 +1862,7 @@ export function PostCreator({
                     <SelectContent>
                       <SelectItem value="general" className="font-semibold">
                         <span className="flex items-center gap-2">
-                          <Users className="w-4 h-4 text-muted-foreground" /> 🌍 General Feed
+                          <Users className="w-4 h-4 text-muted-foreground" /> General Feed
                         </span>
                       </SelectItem>
                       {communities.map((c) => (
@@ -1868,10 +1872,12 @@ export function PostCreator({
                       ))}
                     </SelectContent>
                   </Select>
-                  <p role="status" className="mt-1.5 text-[11px] text-muted-foreground">
+                  {selectedCommunityId && (
+                    <p role="status" className="mt-1.5 text-[11px] text-muted-foreground">
                     Shared Circle delivery is paused while cross-account membership and post access
                     are verified. This selection is currently a local label.
                   </p>
+                  )}
                 </div>
 
                 {/* 2. Title Input */}
@@ -1886,23 +1892,18 @@ export function PostCreator({
                 </div>
 
                 {/* 3. Content Textarea & Autocomplete Hint */}
-                <div className="rounded-xl border border-border/60 bg-card focus-within:ring-1 focus-within:ring-primary/50 transition-all">
+                <div className="rounded-2xl bg-muted/30 focus-within:ring-1 focus-within:ring-ring/60 transition-all">
                   <MentionTagTextarea
                     id="post-content-input"
                     value={content}
                     onChangeValue={setContent}
                     onMentionSelected={addTaggedPerson}
                     onHashtagSelected={(tag) => setPostTags((prev) => mergeTags(prev, [tag]))}
-                    placeholder="What are you thinking about, learning, working on, or trying to solve? Type @ to tag someone or # for topics."
-                    className="min-h-[140px] text-sm resize-none border-none focus-visible:ring-0 px-4 py-3 leading-relaxed shadow-none bg-transparent"
+                    placeholder="What are you thinking about, learning, working on, or trying to solve?"
+                    className="min-h-[140px] text-base resize-none border-none focus-visible:ring-0 px-4 py-3 leading-relaxed shadow-none bg-transparent"
                     autoFocus
                   />
 
-                  <div className="flex items-center gap-1 p-2 bg-muted/30 border-t border-border/40 overflow-x-auto scrollbar-none rounded-b-xl">
-                    <span className="text-[10px] text-muted-foreground/80 font-medium px-1">
-                      Supports line breaks, URLs, @person mentions, and #hashtags
-                    </span>
-                  </div>
                 </div>
 
                 {/* Optional Event Creation Box */}
@@ -2259,7 +2260,7 @@ export function PostCreator({
             </div>
           </div>
 
-          <p className="px-4 pb-2 text-xs text-muted-foreground" role="status">
+          <p className="px-4 pb-2 text-[11px] leading-snug text-muted-foreground" role="status">
             Text drafts save automatically on this device. New posts start private. Public and Circle posts wait for moderation. New posts remain pending moderation until approved.
           </p>
 
@@ -2277,7 +2278,7 @@ export function PostCreator({
           />
 
           {/* Dialog Footer Actions */}
-          <DialogFooter className="p-4 sm:px-6 border-t border-border/50 bg-muted/15 flex flex-row items-center justify-between">
+          <DialogFooter className="border-t border-border/50 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 flex flex-row items-center justify-between">
             <Button
               type="button"
               variant="ghost"
@@ -2296,7 +2297,7 @@ export function PostCreator({
                   id="btn-submit-question"
                   onClick={handlePublish}
                   disabled={isPublishing || !content.trim()}
-                  className="bg-amber-600 hover:bg-amber-500 text-white rounded-full px-5 text-xs font-semibold h-8 shadow-sm"
+                  className="bg-amber-600 hover:bg-amber-500 text-white rounded-full px-8 text-sm font-semibold h-10 shadow-sm"
                 >
                   <CircleHelp className="w-3.5 h-3.5 mr-1.5" />
                   Ask Question
@@ -2310,7 +2311,7 @@ export function PostCreator({
                     id="btn-submit-answer"
                     onClick={handlePublish}
                     disabled={isPublishing || !content.trim()}
-                    className="bg-sky-600 hover:bg-sky-500 text-white rounded-full px-5 text-xs font-semibold h-8 shadow-sm"
+                    className="bg-sky-600 hover:bg-sky-500 text-white rounded-full px-8 text-sm font-semibold h-10 shadow-sm"
                   >
                     <MessageSquare className="w-3.5 h-3.5 mr-1.5" />
                     Submit Answer
@@ -2327,7 +2328,7 @@ export function PostCreator({
                   id="btn-submit-post"
                   onClick={handlePublish}
                   disabled={isPublishing || (!content.trim() && !isEventMode)}
-                  className="bg-primary hover:bg-primary/90 text-primary-foreground rounded-full px-5 text-xs font-semibold h-8 shadow-sm"
+                  className="bg-primary hover:bg-primary/90 text-primary-foreground rounded-full px-8 text-sm font-semibold h-10 shadow-sm"
                 >
                   <PenSquare className="w-3.5 h-3.5 mr-1.5" />
                   Post
@@ -2340,7 +2341,7 @@ export function PostCreator({
                   id="btn-submit-note"
                   onClick={handlePublish}
                   disabled={isPublishing || noteAttachments.every((a) => !a.data.trim())}
-                  className="bg-emerald-600 hover:bg-emerald-500 text-white rounded-full px-5 text-xs font-semibold h-8 shadow-sm"
+                  className="bg-emerald-600 hover:bg-emerald-500 text-white rounded-full px-8 text-sm font-semibold h-10 shadow-sm"
                 >
                   <StickyNote className="w-3.5 h-3.5 mr-1.5" />
                   Post Note

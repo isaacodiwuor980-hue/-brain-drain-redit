@@ -75,7 +75,7 @@ export function NotificationsPage() {
   return (
     <div className="max-w-3xl mx-auto h-full flex flex-col bg-background">
       {/* Sticky Header with blurred background */}
-      <div role="status" className="border-b border-border/50 bg-muted/30 px-4 py-2 text-xs text-muted-foreground">
+      <div role="status" className="border-b border-border/50 bg-muted/30 px-4 py-1.5 text-[11px] leading-snug text-muted-foreground">
         Notifications are stored on this device only. Server delivery and cross-device synchronization are not enabled.
       </div>
       <div className="sticky top-0 z-10 bg-background/80 backdrop-blur-xl border-b border-border/40 pb-0">

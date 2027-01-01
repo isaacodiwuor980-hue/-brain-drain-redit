@@ -143,16 +143,18 @@ export function CircleComposer({ circleId, circleName, authorId, authorName, che
         <Button type="button" variant="ghost" size="sm" aria-pressed={showCheckIn} className={`h-14 flex-col gap-1 px-1 text-xs ${showCheckIn ? "bg-primary/15" : ""}`} onClick={() => setShowCheckIn((v) => !v)}>
           <SmilePlus className="h-5 w-5" /> Check in
         </Button>
-        <Button
-          type="button"
-          size="sm"
-          className="col-span-4 mt-2 h-10 rounded-full"
-          disabled={isPosting || (!content.trim() && photos.length === 0)}
-          aria-busy={isPosting}
-          onClick={() => void publish()}
-        >
-          {isPosting ? "Posting…" : "Post"}
-        </Button>
+        {(content.trim() || photos.length > 0) && (
+          <Button
+            type="button"
+            size="sm"
+            className="col-span-4 mt-2 h-10 rounded-full"
+            disabled={isPosting || (!content.trim() && photos.length === 0)}
+            aria-busy={isPosting}
+            onClick={() => void publish()}
+          >
+            {isPosting ? "Posting…" : "Post"}
+          </Button>
+        )}
       </div>
       <p className="text-[11px] text-muted-foreground">
         {sharedCirclePostsEnabled()

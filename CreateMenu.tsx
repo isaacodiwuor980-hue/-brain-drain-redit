@@ -83,41 +83,41 @@ export function CreateMenu({ variant = "sidebar", placement = "top", onNavigate 
           </Button>
         )}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align={placement === "bottom" ? "end" : "start"} side={placement} className="w-56">
+      <DropdownMenuContent align={placement === "bottom" ? "end" : "start"} side={placement} className="w-64 rounded-2xl p-2">
         <DropdownMenuLabel className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           Start creating
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => go("/?compose=1", "bd:open-composer")} className="gap-3 cursor-pointer">
-          <PencilLine className="w-4 h-4 text-primary" aria-hidden />
+        <DropdownMenuItem onClick={() => go("/?compose=1", "bd:open-composer")} className="min-h-14 cursor-pointer gap-3 rounded-xl px-2">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted"><PencilLine className="h-5 w-5 text-primary" aria-hidden /></span>
           <div className="flex flex-col">
             <span className="text-sm font-medium">New Post</span>
             <span className="text-xs text-muted-foreground">Share a thought, question, or answer</span>
           </div>
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => go("/library?create=brain", "bd:open-brain-wizard")} className="gap-3 cursor-pointer">
-          <Brain className="w-4 h-4 text-primary" aria-hidden />
+        <DropdownMenuItem onClick={() => go("/library?create=brain", "bd:open-brain-wizard")} className="min-h-14 cursor-pointer gap-3 rounded-xl px-2">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted"><Brain className="h-5 w-5 text-primary" aria-hidden /></span>
           <div className="flex flex-col">
             <span className="text-sm font-medium">New Brain</span>
             <span className="text-xs text-muted-foreground">Build a yes/no decision guide</span>
           </div>
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => go("/library?create=interview", "bd:open-expert-interview")} className="gap-3 cursor-pointer">
-          <MessagesSquare className="w-4 h-4 text-primary" aria-hidden />
+        <DropdownMenuItem onClick={() => go("/library?create=interview", "bd:open-expert-interview")} className="min-h-14 cursor-pointer gap-3 rounded-xl px-2">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted"><MessagesSquare className="h-5 w-5 text-primary" aria-hidden /></span>
           <div className="flex flex-col">
             <span className="text-sm font-medium">Brain Interview</span>
             <span className="text-xs text-muted-foreground">Talk it through — AI drafts, you confirm</span>
           </div>
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => go("/personality-test")} className="gap-3 cursor-pointer">
-          <Sparkles className="w-4 h-4 text-primary" aria-hidden />
+        <DropdownMenuItem onClick={() => go("/personality-test")} className="min-h-14 cursor-pointer gap-3 rounded-xl px-2">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted"><Sparkles className="h-5 w-5 text-primary" aria-hidden /></span>
           <div className="flex flex-col">
             <span className="text-sm font-medium">Personality Test</span>
             <span className="text-xs text-muted-foreground">Discover your builder profile</span>
           </div>
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => go("/saved")} className="gap-3 cursor-pointer">
-          <Bookmark className="w-4 h-4 text-primary" aria-hidden />
+        <DropdownMenuItem onClick={() => go("/saved")} className="min-h-14 cursor-pointer gap-3 rounded-xl px-2">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted"><Bookmark className="h-5 w-5 text-primary" aria-hidden /></span>
           <div className="flex flex-col">
             <span className="text-sm font-medium">Collections</span>
             <span className="text-xs text-muted-foreground">Organise saved posts into boards</span>

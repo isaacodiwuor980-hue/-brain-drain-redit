@@ -58,7 +58,7 @@ export function ProfileNote() {
       <button
         type="button"
         aria-label={activeNote ? `Edit note: ${activeNote.content}` : "Share a note"}
-        className="absolute -top-4 -right-4 bg-card border border-border shadow-md rounded-[16px] rounded-bl-sm px-3 py-1.5 cursor-pointer hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-transform z-20 flex items-center gap-1 group"
+        className="absolute -top-9 -right-6 whitespace-nowrap bg-card border border-border shadow-md rounded-[16px] rounded-bl-sm px-3 py-1.5 cursor-pointer hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-transform z-20 flex items-center gap-1 group"
         onClick={() => setIsAddingNote(true)}
       >
         {activeNote ? (

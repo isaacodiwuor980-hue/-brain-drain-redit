@@ -288,7 +288,7 @@ export function MessagesPage() {
 
   return (
     <div className="flex h-full max-h-[100dvh] overflow-hidden flex-col">
-      <div role="status" className="border-b border-border/50 bg-muted/30 px-4 py-2 text-xs text-muted-foreground">
+      <div role="status" className="border-b border-border/50 bg-muted/30 px-4 py-1.5 text-[11px] leading-snug text-muted-foreground">
         {isShared ? "Messages are synced through the secure server. You can start chats with users who follow you or whom you follow." : "Conversations are saved on this device only. They are not delivered to other people or synced to other devices."}
       </div>
       {messagingError && <p role="alert" className="px-4 py-2 text-xs text-destructive">{messagingError}</p>}

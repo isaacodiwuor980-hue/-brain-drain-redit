@@ -42,16 +42,10 @@ export function MembershipButton({
 
   if (status === "member") {
     return (
-      <div className="flex gap-1">
-        <Button
-          variant="secondary"
-          size="sm"
-          className="flex-1 rounded-full"
-          disabled={busy}
-          onClick={stop}
-        >
+      <div className="flex items-center gap-2">
+        <span className="flex h-10 flex-1 items-center justify-center rounded-full bg-secondary px-4 text-xs font-medium text-secondary-foreground">
           Joined ✓
-        </Button>
+        </span>
         <Button
           variant="ghost"
           size="sm"

@@ -277,7 +277,8 @@ export function SearchPage() {
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search brains, Circles, people, and posts..." 
+            aria-label="Search brains, Circles, people, and posts"
+            placeholder="Search brains, Circles, people…" 
             className="w-full pl-12 pr-12 py-6 text-base rounded-full bg-muted/30 border border-border/40 focus-visible:ring-1 focus-visible:ring-primary/50 focus-visible:border-primary focus-visible:bg-background transition-all"
           />
           {query && (

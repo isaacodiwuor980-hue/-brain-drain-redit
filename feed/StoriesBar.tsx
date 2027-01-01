@@ -14,15 +14,14 @@ import { useStories } from "@/hooks/use-stories";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { triggerHaptic } from "@/lib/device";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Plus, Play, BrainCircuit, Film, ImageOff, Trash2 } from "lucide-react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Plus, Play, BrainCircuit, Film, ImageOff, Trash2, X, Paperclip, Type, Image as ImageIcon, Link as LinkIcon } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { resolveMediaUrl, findStoryVideo, findStoryImage, clampStoryVideoDuration } from "@/lib/media";
 import { useAuth } from "@/components/auth/AuthContext";
 import { RuntimeEngine } from "@/RuntimeEngine";
 import { useDatabase } from "@/hooks/use-database";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 /**
@@ -106,6 +105,9 @@ export function StoriesBar() {
   const [runningBrainId, setRunningBrainId] = useState<string | null>(null);
   
   const [isAddingNote, setIsAddingNote] = useState(false);
+  const mediaInputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [extraField, setExtraField] = useState<"link" | "card" | "brain" | null>(null);
   const [noteContent, setNoteContent] = useState("");
   const [selectedBrainId, setSelectedBrainId] = useState<string>("none");
   const [attachments, setAttachments] = useState<StoryAttachment[]>([]);
@@ -377,6 +379,39 @@ export function StoriesBar() {
     }
   };
 
+  const attachmentsFull = attachments.length + pendingAttachmentCount >= STORY_ATTACHMENT_LIMIT;
+  const limitReached = () => toast({ title: "Attachment limit reached", description: `A Story can contain at most ${STORY_ATTACHMENT_LIMIT} attachments.`, variant: "destructive" });
+
+  const addLink = () => {
+    if (!reserveAttachmentSlot()) { limitReached(); return; }
+    const url = safeStoryLink(linkInput);
+    if (!url) { releaseAttachmentSlot(); toast({ title: "Enter a valid HTTP or HTTPS link", variant: "destructive" }); return; }
+    setAttachments(prev => [...prev, { id: crypto.randomUUID(), kind: "link", url, name: url, createdAt: Date.now() }]);
+    setLinkInput("");
+    setExtraField(null);
+  };
+
+  const addTextCard = () => {
+    if (!reserveAttachmentSlot()) { limitReached(); return; }
+    setAttachments(prev => [...prev, { id: crypto.randomUUID(), kind: "text", url: "", html: extraText.trim(), name: "Text", createdAt: Date.now() }]);
+    setExtraText("");
+    setExtraField(null);
+  };
+
+  const toggleField = (field: "link" | "card" | "brain") => setExtraField(current => (current === field ? null : field));
+  const runStoryAction = (id: string) => {
+    if (id === "media") mediaInputRef.current?.click();
+    else if (id === "file") fileInputRef.current?.click();
+    else if (id === "link" || id === "card" || id === "brain") toggleField(id);
+  };
+  const storyActions = [
+    { id: "media", label: "Photo or video", icon: ImageIcon, tone: "bg-emerald-500/15 text-emerald-500" },
+    { id: "file", label: "File", icon: Paperclip, tone: "bg-sky-500/15 text-sky-500" },
+    { id: "link", label: "Link", icon: LinkIcon, tone: "bg-violet-500/15 text-violet-500" },
+    { id: "card", label: "Text card", icon: Type, tone: "bg-amber-500/15 text-amber-500" },
+    ...(brains.length > 0 ? [{ id: "brain", label: "Brain", icon: BrainCircuit, tone: "bg-primary/15 text-primary" }] : []),
+  ];
+
   const handlePublishStory = async () => {
     if (pendingAttachmentCount > 0 || !hasStoryPayload(noteContent, attachments) || !user || saving) return;
     setSaving(true);
@@ -395,6 +430,7 @@ export function StoriesBar() {
       setAttachments([]);
       attachmentSlotsRef.current = 0;
       setSelectedBrainId("none");
+      setExtraField(null);
       toast(isShared
         ? { title: "Story shared", description: "Your Story is now available to other people for 24 hours." }
         : { title: "Note saved on this device", description: "Stories are not currently synced to other devices." });
@@ -524,58 +560,87 @@ export function StoriesBar() {
         </div>
       </div>
 
-      {/* Add Note Modal */}
+      {/* Story composer: one writing surface, an icon row for attachments and
+          a Share button that stays in view. */}
       <Dialog open={isAddingNote} onOpenChange={setIsAddingNote}>
-        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto rounded-[24px]">
-          <DialogHeader>
-            <DialogTitle>Create a Story</DialogTitle>
+        <DialogContent className="flex max-h-[92dvh] max-w-lg flex-col gap-0 overflow-hidden p-0">
+          <DialogHeader className="border-b border-border/50 px-5 py-4 text-left">
+            <DialogTitle>Create story</DialogTitle>
+            <DialogDescription className="text-xs">
+              {isShared ? "Visible to others for 24 hours." : "Saved on this device for 24 hours. Not uploaded or shared."}
+            </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <Label>Text (optional with media)</Label>
-              <textarea aria-label="Note text" value={noteContent} onChange={e => setNoteContent(e.target.value)} placeholder="Share a note..." maxLength={2000} rows={4} className="w-full rounded-md border bg-background p-3 text-sm" />
-              <p className="text-xs text-muted-foreground">
-                {isShared
-                  ? "Shared Stories expire after 24 hours. Photos, short videos and PDF attachments are uploaded to shared Story storage."
-                  : "Saved on this device for 24 hours. Attachments are not uploaded or shared."}
-              </p>
+
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+            <div className="flex items-center gap-3">
+              <Avatar className="h-10 w-10">
+                <AvatarImage src={user?.avatarUrl} />
+                <AvatarFallback className="bg-muted text-xs font-semibold">{(user?.displayName || user?.username || "?").slice(0, 2).toUpperCase()}</AvatarFallback>
+              </Avatar>
+              <span className="truncate text-sm font-semibold">{user?.displayName || user?.username || "You"}</span>
             </div>
-            <div className="space-y-3 rounded-xl border p-3">
-              <Label htmlFor="story-file">Attach a photo, video, PDF, or HTML file (up to {STORY_ATTACHMENT_LIMIT} attachments)</Label>
-              <Input id="story-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,application/pdf,.pdf,text/html,.html,.htm" onChange={e => { const file = e.target.files?.[0]; if (file) void addFile(file); e.target.value = ""; }} />
-              <p className="text-xs text-muted-foreground">Photos, PDF and HTML up to 1 MB each; MP4/WebM videos up to 10 MB. HTML is displayed as text, not executed.</p>
-              <Label htmlFor="story-link">Attach a link</Label>
-              <div className="flex gap-2"><Input id="story-link" value={linkInput} onChange={e => setLinkInput(e.target.value)} placeholder="https://example.com" /><Button type="button" variant="outline" disabled={attachments.length + pendingAttachmentCount >= STORY_ATTACHMENT_LIMIT} onClick={() => { if (!reserveAttachmentSlot()) { toast({ title: "Attachment limit reached", description: `A Story can contain at most ${STORY_ATTACHMENT_LIMIT} attachments.`, variant: "destructive" }); return; } const url = safeStoryLink(linkInput); if (!url) { releaseAttachmentSlot(); toast({ title: "Enter a valid HTTP or HTTPS link", variant: "destructive" }); return; } setAttachments(prev => [...prev, { id: crypto.randomUUID(), kind: "link", url, name: url, createdAt: Date.now() }]); setLinkInput(""); }}>Add</Button></div>
-              <Label htmlFor="story-extra">Attach text</Label>
-              <textarea id="story-extra" value={extraText} maxLength={STORY_TEXT_LIMIT} onChange={e => setExtraText(e.target.value)} rows={3} className="w-full rounded-md border bg-background p-2 text-sm" />
-              <Button type="button" variant="outline" size="sm" disabled={!extraText.trim() || attachments.length + pendingAttachmentCount >= STORY_ATTACHMENT_LIMIT} onClick={() => { if (!reserveAttachmentSlot()) { toast({ title: "Attachment limit reached", description: `A Story can contain at most ${STORY_ATTACHMENT_LIMIT} attachments.`, variant: "destructive" }); return; } setAttachments(prev => [...prev, { id: crypto.randomUUID(), kind: "text", url: "", html: extraText.trim(), name: "Text", createdAt: Date.now() }]); setExtraText(""); }}>Add text</Button>
-              {attachments.map(a => <div key={a.id} className="flex items-center gap-2 text-xs"><span className="flex-1 truncate">{a.kind}: {a.name}</span><Button type="button" variant="ghost" size="sm" aria-label={`Remove ${a.name || a.kind}`} onClick={() => { releaseAttachmentSlot(); setAttachments(prev => prev.filter(item => item.id !== a.id)); }}>Remove</Button></div>)}
-            </div>
-            <div className="space-y-2">
-              <Label>Attach a Brain (Optional)</Label>
+
+            <textarea aria-label="Note text" value={noteContent} onChange={e => setNoteContent(e.target.value)} placeholder="What's happening?" maxLength={2000} rows={5} className="w-full resize-none rounded-2xl bg-muted/40 p-4 text-lg leading-relaxed outline-none placeholder:text-muted-foreground/70 focus-visible:ring-1 focus-visible:ring-ring" />
+
+            {attachments.length > 0 && (
+              <ul className="space-y-2" aria-label="Story attachments">
+                {attachments.map(a => (
+                  <li key={a.id} className="flex items-center gap-3 rounded-xl border border-border/60 py-1.5 pl-3 pr-1.5 text-sm">
+                    <span className="flex-1 truncate"><span className="capitalize text-muted-foreground">{a.kind}</span> · {a.name}</span>
+                    <Button type="button" variant="ghost" size="icon" className="h-9 w-9 shrink-0 rounded-full" aria-label={`Remove ${a.name || a.kind}`} onClick={() => { releaseAttachmentSlot(); setAttachments(prev => prev.filter(item => item.id !== a.id)); }}><X className="h-4 w-4" /></Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {extraField === "link" && (
+              <div className="flex gap-2">
+                <Input id="story-link" aria-label="Link address" autoFocus value={linkInput} onChange={e => setLinkInput(e.target.value)} placeholder="https://example.com" className="h-11 rounded-xl" />
+                <Button type="button" className="h-11 rounded-xl" onClick={addLink}>Add</Button>
+              </div>
+            )}
+            {extraField === "card" && (
+              <div className="space-y-2">
+                <textarea aria-label="Text card" autoFocus value={extraText} maxLength={STORY_TEXT_LIMIT} onChange={e => setExtraText(e.target.value)} placeholder="Longer text shown as its own card" rows={3} className="w-full rounded-xl border border-border/60 bg-background p-3 text-sm" />
+                <Button type="button" size="sm" className="rounded-full" disabled={!extraText.trim() || attachmentsFull} onClick={addTextCard}>Add card</Button>
+              </div>
+            )}
+
+            {brains.length > 0 && extraField === "brain" && (
               <Select value={selectedBrainId} onValueChange={setSelectedBrainId}>
-                <SelectTrigger>
+                <SelectTrigger aria-label="Attach a Brain" className="h-11 rounded-xl">
                   <SelectValue placeholder="Select a Brain" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="none">None</SelectItem>
+                  <SelectItem value="none">No Brain</SelectItem>
                   {brains.map(b => (
                     <SelectItem key={b.id} value={b.id}>{b.title}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
-            </div>
+            )}
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setIsAddingNote(false)}>Cancel</Button>
-            <Button onClick={handlePublishStory} disabled={!hasStoryPayload(noteContent, attachments) || saving || pendingAttachmentCount > 0}>{pendingAttachmentCount > 0 ? "Adding attachment…" : saving ? "Sharing…" : "Share Story"}</Button>
-          </DialogFooter>
+
+          <div className="space-y-3 border-t border-border/50 px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
+            <input ref={mediaInputRef} id="story-media" type="file" tabIndex={-1} aria-hidden="true" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm" className="hidden" onChange={e => { const file = e.target.files?.[0]; if (file) void addFile(file); e.target.value = ""; }} />
+            <input ref={fileInputRef} id="story-file" type="file" tabIndex={-1} aria-hidden="true" accept="application/pdf,.pdf,text/html,.html,.htm" className="hidden" onChange={e => { const file = e.target.files?.[0]; if (file) void addFile(file); e.target.value = ""; }} />
+            <div className="grid grid-flow-col auto-cols-fr gap-1" role="group" aria-label="Add to your story">
+              {storyActions.map(({ id, label, icon: Icon, tone }) => (
+                <button key={id} type="button" onClick={() => runStoryAction(id)} disabled={attachmentsFull && id !== "brain"} aria-pressed={extraField === id ? true : undefined} className="flex flex-col items-center gap-1.5 rounded-xl py-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted/50 disabled:opacity-40 aria-pressed:bg-muted/60 aria-pressed:text-foreground">
+                  <span className={`flex h-10 w-10 items-center justify-center rounded-full ${tone}`}><Icon className="h-5 w-5" /></span>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="text-center text-[11px] text-muted-foreground">Up to {STORY_ATTACHMENT_LIMIT} attachments · photos and files 1 MB, videos 10 MB</p>
+            <Button className="h-11 w-full rounded-xl text-[15px] font-semibold" onClick={handlePublishStory} disabled={!hasStoryPayload(noteContent, attachments) || saving || pendingAttachmentCount > 0}>{pendingAttachmentCount > 0 ? "Adding attachment…" : saving ? "Sharing…" : "Share story"}</Button>
+          </div>
         </DialogContent>
       </Dialog>
 
       {/* Story Viewer Modal */}
       <Dialog open={!!viewerState} onOpenChange={(open) => !open && closeViewer()}>
-        <DialogContent className="max-w-md p-0 overflow-hidden bg-black/95 border-border shadow-2xl h-[80vh] flex flex-col justify-between">
+        <DialogContent className="max-w-md p-0 overflow-hidden bg-black/95 border-border shadow-2xl h-[80vh] flex flex-col justify-between max-sm:h-[100dvh] max-sm:max-h-[100dvh] max-sm:rounded-none max-sm:pb-0">
           <AnimatePresence mode="wait">
             {viewerState && activeStory && !runningBrainId && (
               <motion.div 

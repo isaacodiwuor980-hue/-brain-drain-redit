@@ -626,38 +626,36 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
           {canApproveMembers ? "Circle settings" : "Circle info"}
         </Button>
       </SheetTrigger>
-      <SheetContent side="bottom" className="h-[90vh] sm:h-[90vh] p-0 flex flex-col rounded-t-xl">
-        <SheetHeader className="p-0 border-b bg-muted/30 space-y-0">
-          {/* Group-page header: cover strip, avatar, name, privacy + member count,
-              then the viewer's own role label. Same grammar as the reference
-              group page, in MindSpool's palette. */}
-          <div
-            className="h-20 w-full bg-gradient-to-r from-primary/25 via-primary/10 to-transparent bg-cover bg-center"
-            style={
-              community?.coverImage || community?.image
-                ? { backgroundImage: `url(${community.coverImage ?? community.image})` }
-                : undefined
-            }
-            aria-hidden="true"
-          />
-          <div className="px-5 pb-4 -mt-6 space-y-2">
-            <div className="flex items-end justify-between gap-3">
-              <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border-4 border-background bg-primary/10 text-lg font-bold text-primary">
-                {(community?.name ?? communityName).trim().slice(0, 1).toUpperCase()}
-              </span>
-              {role && (
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${rolePresentation(role).chipClass}`}
-                >
-                  {rolePresentation(role).label}
-                </span>
-              )}
-            </div>
+      <SheetContent side="bottom" className="flex h-[92dvh] flex-col gap-0 rounded-t-[20px] p-0">
+        <SheetHeader className="space-y-0 border-b border-border/50 py-3 pl-4 pr-16 text-left">
+          <div className="flex items-center gap-3">
+            <span
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/10 bg-cover bg-center text-lg font-bold text-primary"
+              style={
+                community?.coverImage || community?.image
+                  ? { backgroundImage: `url(${community.coverImage ?? community.image})` }
+                  : undefined
+              }
+              aria-hidden="true"
+            >
+              {community?.coverImage || community?.image
+                ? null
+                : (community?.name ?? communityName).trim().slice(0, 1).toUpperCase()}
+            </span>
             <div className="min-w-0">
-              <SheetTitle className="text-xl truncate">
-                {community?.name ?? communityName}
-              </SheetTitle>
-              <SheetDescription className="mt-0.5 text-sm text-muted-foreground">
+              <div className="flex items-center gap-2">
+                <SheetTitle className="truncate text-base">
+                  {community?.name ?? communityName}
+                </SheetTitle>
+                {role && (
+                  <span
+                    className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${rolePresentation(role).chipClass}`}
+                  >
+                    {rolePresentation(role).label}
+                  </span>
+                )}
+              </div>
+              <SheetDescription className="mt-0.5 text-xs text-muted-foreground">
                 {privacy.label} Circle · {community?.memberCount ?? 0} member
                 {(community?.memberCount ?? 0) === 1 ? "" : "s"}
                 {role
@@ -673,12 +671,12 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
           onValueChange={(value) => setActiveTabState(value as CircleAdminTabId)}
           className="flex-1 flex flex-col md:flex-row overflow-hidden"
         >
-          <TabsList className="h-auto md:w-56 shrink-0 flex flex-row md:flex-col justify-start items-stretch bg-muted/10 border-b md:border-b-0 md:border-r rounded-none p-3 gap-1 overflow-x-auto md:overflow-y-auto">
+          <TabsList className="h-auto md:w-56 shrink-0 flex flex-row md:flex-col justify-start items-stretch bg-transparent border-b md:border-b-0 md:border-r rounded-none px-3 py-2 gap-1 overflow-x-auto scrollbar-hide md:overflow-y-auto">
             {tabs.map((tab) => (
               <TabsTrigger
                 key={tab.id}
                 value={tab.id}
-                className="justify-start gap-2 whitespace-nowrap data-[state=active]:bg-primary/10 data-[state=active]:text-primary"
+                className="h-10 shrink-0 justify-start gap-2 whitespace-nowrap rounded-full px-3.5 data-[state=active]:bg-primary/10 data-[state=active]:text-primary"
               >
                 {TAB_ICONS[tab.id]}
                 {tab.label}
@@ -686,7 +684,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
             ))}
           </TabsList>
 
-          <div className="flex-1 overflow-y-auto p-5 bg-background">
+          <div className="min-h-0 flex-1 overflow-y-auto bg-background px-4 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] md:p-5">
             <div className="mb-4">
               <h3 className="text-lg font-bold">{activeTabMeta.label}</h3>
               <p className="text-sm text-muted-foreground">{activeTabMeta.description}</p>

@@ -478,7 +478,7 @@ export function MissionsPage() {
         <div className={`md:w-[400px] border-r border-border/50 flex flex-col bg-background/50 ${selectedMissionId ? 'hidden md:flex' : 'flex'}`}>
           <div className="p-4 border-b border-border/50">
             <Tabs value={filter} onValueChange={setFilter} className="w-full">
-              <TabsList aria-label="Filter missions" className="grid grid-cols-4 w-full h-9">
+              <TabsList aria-label="Filter missions" className="grid grid-cols-4 w-full">
                 <TabsTrigger value="all" className="text-xs">All</TabsTrigger>
                 <TabsTrigger value="active" className="text-xs">Active</TabsTrigger>
                 <TabsTrigger value="completed" className="text-xs">Done</TabsTrigger>

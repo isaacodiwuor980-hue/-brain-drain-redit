@@ -526,7 +526,7 @@ export function ProfilePage() {
       />
 
       {/* Shared browser records have no verified account ownership. */}
-      <div className="bg-card border rounded-[16px] p-6 mb-8 shadow-sm">
+      <div className="bg-card border rounded-[16px] p-5 mx-4 mb-8 shadow-sm">
         <h3 className="font-semibold text-lg flex items-center gap-2">
           <Calendar className="w-4 h-4 text-primary" /> Evolution Activity
         </h3>

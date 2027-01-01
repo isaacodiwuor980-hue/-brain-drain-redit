@@ -744,3 +744,10 @@ This section supersedes earlier dated status statements below where branch, data
 - [x] Post moderation on: source gate, `SUPABASE_POST_MODERATION_ENABLED`, and the `moderation_v1` flag on primary. Moderators are the `ADMIN_EMAILS` list. Author self-removal keeps its own gate, off (`remove_own_post_v1` is not installed).
 - [ ] `no_self_votes_v1` and `match_preferences_v1` are still unapplied (tool confirmation unanswered again). The API refuses self-votes without the trigger; saving match languages does not work yet.
 - [ ] Merged with user blocking still off.
+
+## 2 January 2027 — layout and spacing pass on `circle-posting-and-reactions`
+
+- [x] Screenshot review at 360px. Pop-ups open as bottom sheets on phones; story composer and Circle settings header redesigned; Circle page header, tabs, post cards, side cards and composer tidied; fixed clipped tab bars; one Post control on Home; internal guest ids no longer shown as "Created by".
+- [x] "Joined" was a button that did nothing; it is now a status label.
+- [x] Local: 609 test files / 3187 tests pass (before a final ref-handling fix in `StoriesBar`, after which the 63 feed and regression files passed again); type-check clean; audit 0; lint has no errors. Chromium E2E 11 of 14 pass; the 3 failures are sandbox limits (Google Fonts blocked, mutual-match 503). CI is the reference.
+- [ ] Signed-in screens not reviewed. Posts inside Circles are still visible only on the author's device.

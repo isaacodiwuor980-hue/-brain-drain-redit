@@ -23,6 +23,7 @@ import {
 import { Brain, Post } from "@/lib/types";
 import { noteSurfaceClass } from "@/lib/note-backgrounds";
 import { cn } from "@/lib/utils";
+import { memberInitials } from "@/lib/circle-admin";
 import { sanitizeHtml } from "@/lib/sanitize-html";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -91,6 +92,8 @@ interface PostCardProps {
   authorName?: string;
   authorAvatar?: string;
   onAnswerQuestion?: (questionPost: Post) => void;
+  /** Set inside a Circle page, where naming the Circle on every card is noise. */
+  hideCircleLabel?: boolean;
 }
 
 export function PostCard({
@@ -98,6 +101,7 @@ export function PostCard({
   authorName = "Anonymous",
   authorAvatar,
   onAnswerQuestion,
+  hideCircleLabel = false,
 }: PostCardProps) {
   const [isCommentsOpen, setIsCommentsOpen] = useState(false);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
@@ -574,15 +578,15 @@ export function PostCard({
             >
               <AvatarImage src={authorAvatar} alt={authorName} />
               <AvatarFallback className="bg-muted text-foreground font-semibold text-sm">
-                {(authorName || "?").substring(0, 2).toUpperCase()}
+                {memberInitials(authorName || "?")}
               </AvatarFallback>
             </Avatar>
-            <div className="w-[2px] h-full min-h-6 bg-border/60 rounded-full mt-2" />
           </div>
 
           <div className="flex-1 min-w-0 pb-1">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0">
+              <div className="flex min-w-0 flex-col items-start gap-0.5">
+                <div className="flex max-w-full flex-wrap items-center gap-x-1.5">
                 <button
                   type="button"
                   className="font-bold text-[15px] leading-5 text-foreground hover:underline cursor-pointer max-w-full truncate tracking-tight text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
@@ -616,8 +620,9 @@ export function PostCard({
                     ))}
                   </span>
                 )}
-                <span className="text-muted-foreground/60 text-[13px]">·</span>
-                <span className="text-muted-foreground text-[13px] sm:text-[14px] whitespace-nowrap hover:underline cursor-pointer">
+                </div>
+                <div className="flex items-center gap-1.5">
+                <span className="text-muted-foreground text-[13px] whitespace-nowrap">
                   {formatDistanceToNow(post.createdAt, { addSuffix: true })}
                 </span>
                 {post.localOnly && (
@@ -628,6 +633,7 @@ export function PostCard({
                     Device only
                   </Badge>
                 )}
+                </div>
               </div>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -680,7 +686,7 @@ export function PostCard({
               {post.postType === "question" && (
                 <div className="space-y-2">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    {post.communityName && (
+                    {post.communityName && !hideCircleLabel && (
                       <Badge
                         variant="secondary"
                         className="bg-amber-500/10 text-amber-600 dark:text-amber-400 border-none text-[11px] font-semibold h-5 px-2 rounded-full"
@@ -710,7 +716,7 @@ export function PostCard({
               {post.postType === "answer" && (
                 <div className="space-y-2.5">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    {post.communityName && (
+                    {post.communityName && !hideCircleLabel && (
                       <Badge
                         variant="secondary"
                         className="bg-sky-500/10 text-sky-600 dark:text-sky-400 border-none text-[11px] font-semibold h-5 px-2 rounded-full"
@@ -919,7 +925,7 @@ export function PostCard({
               )}
 
               {/* Questions and answers already show their Circle above. */}
-              {post.postType !== "question" && post.postType !== "answer" && (post.communityName || post.postType === "post") && (
+              {post.postType !== "question" && post.postType !== "answer" && post.communityName && !hideCircleLabel && (
                 <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                   {post.communityName &&
                     (post.communityId ? (
@@ -938,14 +944,6 @@ export function PostCard({
                         c/{post.communityName}
                       </span>
                     ))}
-                  {post.postType && post.postType === "post" && (
-                    <Badge
-                      variant="outline"
-                      className="capitalize text-[11px] h-5 px-2 rounded-full border-border/60 text-muted-foreground"
-                    >
-                      {post.postType}
-                    </Badge>
-                  )}
                 </div>
               )}
             </div>
@@ -1145,7 +1143,7 @@ export function PostCard({
       </Dialog>
 
       <Dialog open={!!selectedImage} onOpenChange={(open) => !open && setSelectedImage(null)}>
-        <DialogContent className="max-w-4xl p-0 overflow-hidden bg-transparent border-none shadow-none flex justify-center items-center">
+        <DialogContent className="max-w-4xl p-0 overflow-hidden bg-transparent border-none shadow-none flex justify-center items-center max-sm:bottom-auto max-sm:top-1/2 max-sm:-translate-y-1/2">
           {selectedImage && (
             <img
               src={selectedImage}
