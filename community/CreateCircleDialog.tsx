@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useLocation } from "wouter";
+import { pickImageFile, shrinkImage } from "@/lib/shrink-image";
 import {
   Dialog,
   DialogContent,
@@ -26,7 +27,6 @@ import {
   toggleCircleTag,
 } from "@/lib/circle-admin";
 
-const MAX_IMAGE_BYTES = 1024 * 1024; // 1MB cap for circle images
 
 export function CreateCircleDialog() {
   const { addCommunity, isShared } = useCommunities();
@@ -50,7 +50,7 @@ export function CreateCircleDialog() {
   const [location, setLocation] = useState("");
   const [privacy, setPrivacy] = useState<"public" | "restricted" | "private">("public");
   const allowMature = false;
-  // Cover + icon images — stored as data URLs (capped at 1MB each).
+  // Cover + icon images — stored as data URLs (resized on device).
   // Bug fix: previously the dashed upload boxes were dead UI. Now they
   // trigger a real file input and the resulting data URL is persisted
   // on the Community record (image = icon, coverImage = cover).
@@ -59,38 +59,16 @@ export function CreateCircleDialog() {
   // Create guard — prevents duplicate circles on rapid double-click.
   const [isCreating, setIsCreating] = useState(false);
 
-  const readImageAsDataUrl = (file: File): Promise<string> =>
-    new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = () => reject(reader.error);
-      reader.readAsDataURL(file);
-    });
-
-  const handlePickImage = async (which: "icon" | "cover") => {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = "image/*";
-    input.onchange = async (e) => {
-      const file = (e.target as HTMLInputElement).files?.[0];
-      if (!file) return;
-      if (file.size > MAX_IMAGE_BYTES) {
-        toast({
-          title: "Image too large",
-          description: "Please choose an image under 1MB.",
+  const handlePickImage = (which: "icon" | "cover") => {
+    pickImageFile((file) => {
+      shrinkImage(file)
+        .then((dataUrl) => (which === "icon" ? setIconDataUrl : setCoverDataUrl)(dataUrl))
+        .catch((error: unknown) => toast({
+          title: "Couldn't use that image",
+          description: error instanceof Error ? error.message : undefined,
           variant: "destructive",
-        });
-        return;
-      }
-      try {
-        const dataUrl = await readImageAsDataUrl(file);
-        if (which === "icon") setIconDataUrl(dataUrl);
-        else setCoverDataUrl(dataUrl);
-      } catch {
-        toast({ title: "Couldn't read image", variant: "destructive" });
-      }
-    };
-    input.click();
+        }));
+    });
   };
 
   const handleCreate = async () => {
@@ -347,7 +325,7 @@ export function CreateCircleDialog() {
                   )}
                 </div>
                 <p className="text-[11px] text-muted-foreground">
-                  PNG/JPG, max 1MB each. Images are device-local until shared Circle Storage is
+                  Large photos are resized for you. Images are device-local until shared Circle Storage is
                   implemented.
                 </p>
               </div>

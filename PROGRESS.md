@@ -2,6 +2,11 @@
 
 This checklist records verified repository work and remaining acceptance gates. A checked item means the change is present and its stated verification was completed; it does not imply that a separate connected-service or deployment gate has passed.
 
+## Screen sweep and fixes (1 January 2027)
+
+- [x] Taller tap targets on touch screens; Circle cover photo can be changed on device; chosen photos are resized; clearer empty Circles message.
+- [x] Home code is fetched earlier: on a throttled phone profile (150 ms, 1.6 Mbit/s, 4x CPU, median of 5) first usable paint went from about 4.0 s to 3.6 s.
+
 ## Posting friction, reaction picker and layout (1 January 2027)
 
 - [x] Home: posts open near the top; smaller stories row; secondary sections moved below the second post.

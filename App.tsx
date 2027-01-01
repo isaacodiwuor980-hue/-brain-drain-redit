@@ -33,7 +33,11 @@ const queryClient = new QueryClient({
 
 // All routes are code-split so heavy vendor chunks (d3, charts,
 // framer-motion) only load when the user visits the screen that needs them.
-const HomeFeed = lazy(() => import("@/pages/HomeFeed").then(module => ({ default: module.HomeFeed })));
+const loadHomeFeed = () => import("@/pages/HomeFeed").then(module => ({ default: module.HomeFeed }));
+const HomeFeed = lazy(loadHomeFeed);
+// Opening on Home: fetch its code now instead of after the app has mounted.
+// A failed early fetch is reported when the route itself loads it.
+if (typeof window !== "undefined" && window.location.pathname === "/") loadHomeFeed().catch(() => {});
 const LibraryPage = lazy(() => import("@/pages/LibraryPage").then(module => ({ default: module.LibraryPage })));
 const ProfilePage = lazy(() => import("@/pages/ProfilePage").then(module => ({ default: module.ProfilePage })));
 const SearchPage = lazy(() => import("@/pages/SearchPage").then(module => ({ default: module.SearchPage })));

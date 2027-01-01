@@ -491,7 +491,7 @@ export function CommunityPage() {
 
           {filtered.length === 0 && (
             <div className="text-center py-12 text-muted-foreground border border-dashed rounded-[16px]">
-              <p>No nodes found matching your search.</p>
+              <p className="px-4">{search ? "No Circles match your search." : "No Circles yet. Tap New Circle to start one."}</p>
             </div>
           )}
 

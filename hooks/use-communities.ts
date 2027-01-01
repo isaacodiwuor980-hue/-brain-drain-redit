@@ -459,6 +459,19 @@ export function useCommunities() {
     return () => { cancelled = true; };
   }, [queryClient, ownerId, sharedMode, queryKey]);
 
+  /** Cover photos of device-only Circles. Shared Circles have no file store yet. */
+  const { mutateAsync: updateCircleCover } = useMutation<void, Error, { communityId: string; coverImage: string }>({
+    mutationFn: async ({ communityId, coverImage }) => {
+      if (sharedMode) throw new Error("Cover photos of shared Circles can't be changed yet.");
+      if (!ownerId) throw new Error("Sign in or continue as a guest before changing a cover photo.");
+      const circle = await idb.getStrict<Community>(STORE, communityId);
+      if (!circle || circle.localOwnerId !== ownerId) throw new Error("Circle not found for the active account.");
+      if (circle.createdBy !== ownerId) throw new Error("Only the Circle steward can change the cover photo.");
+      await idb.putStrict(STORE, { ...circle, coverImage });
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
+  });
+
   return {
     communities,
     isLoading,
@@ -498,6 +511,7 @@ export function useCommunities() {
     updateCircleDetails,
     updateCircleTags,
     updateCirclePrivacy,
+    updateCircleCover,
     isSettingRole,
   };
 }

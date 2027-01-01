@@ -28,6 +28,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { env } from "@/lib/env";
 import { useCommunities } from "@/hooks/use-communities";
+import { pickImageFile, shrinkImage } from "@/lib/shrink-image";
 import type {
   SharedCircleAdminRoster, SharedCircleAdminRole, SharedCircleAdminInput, SharedCircleMember,
   SharedCircleBan, SharedCircleModerationEvent, CircleModerationReason, CircleBanDurationDays,
@@ -88,6 +89,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
     updateCircleDetails,
     updateCircleTags,
     updateCirclePrivacy,
+    updateCircleCover,
     transferStewardship,
     promoteToCurator,
     demoteToContributor,
@@ -110,6 +112,19 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
     transferOwner,
     isShared,
   } = useCommunities();
+
+  const changeCoverPhoto = () => {
+    pickImageFile((file) => {
+      shrinkImage(file)
+        .then((coverImage) => updateCircleCover({ communityId, coverImage }))
+        .then(() => toast({ title: "Cover photo updated" }))
+        .catch((error: unknown) => toast({
+          title: "Couldn't change the cover photo",
+          description: error instanceof Error ? error.message : undefined,
+          variant: "destructive",
+        }));
+    });
+  };
 
   const [circleMembers, setCircleMembers] = useState<SharedCircleMember[]>([]);
   const [memberDirectoryError, setMemberDirectoryError] = useState<string | null>(null);
@@ -762,10 +777,19 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                         label="Activity log"
                         reason="Circle activity is not recorded on the server yet, so there is no log to show."
                       />
-                      <UnavailableRow
-                        label="Change cover photo"
-                        reason="Cover images for existing Circles can't be replaced yet."
-                      />
+                      {isShared ? (
+                        <UnavailableRow
+                          label="Change cover photo"
+                          reason="Cover images for shared Circles can't be replaced yet."
+                        />
+                      ) : (
+                        <Row
+                          label="Change cover photo"
+                          hint="Shown at the top of this Circle"
+                          action="Choose"
+                          onClick={changeCoverPhoto}
+                        />
+                      )}
                       <UnavailableRow
                         label="Circle status"
                         reason="Pausing or archiving a Circle is not implemented."

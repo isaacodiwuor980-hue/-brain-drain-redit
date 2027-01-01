@@ -619,3 +619,11 @@ div[role="button"]:focus-visible {
     0%, 100% { transform: translateX(0); opacity: 0.6; }
   }
 }
+
+/* Comfortable tap targets on touch screens. Toggles keep their own shape. */
+@media (pointer: coarse) {
+  button:not([role="switch"]):not([role="checkbox"]):not([role="radio"]),
+  [role="tab"] {
+    min-height: 2.5rem;
+  }
+}
