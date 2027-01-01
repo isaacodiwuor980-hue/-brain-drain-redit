@@ -150,9 +150,20 @@ beforeEach(() => {
     ["alice", alice],
     ["bob", bob],
   ]);
+  state.rpc.mockReset();
   state.rpc.mockResolvedValue(baseState);
   state.get.mockResolvedValue([{ user_id: bob }]);
 });
+
+/** The route reads the saved revision before it writes. */
+function mockWrite(outcome: { value: unknown } | { error: unknown }, current: unknown = baseState) {
+  state.rpc.mockImplementation(async (name: string) => {
+    if (name === "get_weighted_reaction_state") return current;
+    if ("error" in outcome) throw outcome.error;
+    return outcome.value;
+  });
+}
+const writes = () => state.rpc.mock.calls.filter(([name]) => name === "set_weighted_reaction_two_step");
 
 async function request(
   method: "GET" | "POST",
@@ -184,7 +195,7 @@ describe("versioned weighted vote API (mocked Supabase HTTP boundary)", () => {
     expect(refused.body.code).toBe("SELF_VOTE");
     expect(state.rpc).not.toHaveBeenCalled();
     await write(null, null);
-    expect(state.rpc).toHaveBeenCalledTimes(1);
+    expect(writes()).toHaveLength(1);
   });
 
   it("does not record a vote when the author cannot be checked", async () => {
@@ -294,14 +305,14 @@ describe("versioned weighted vote API (mocked Supabase HTTP boundary)", () => {
   });
 
   it("writes a selected tier using the mapped user, expected revision and idempotency key", async () => {
-    state.rpc.mockResolvedValueOnce({
+    mockWrite({ value: {
       targetType: "post",
       targetId: "post-1",
       revision: 4,
       direction: "downvote",
       tier: "house",
       replayed: false,
-    });
+    } });
     const { response, body } = await request("POST", "posts", "post-1", "alice", {
       direction: "downvote",
       tier: "house",
@@ -330,14 +341,14 @@ describe("versioned weighted vote API (mocked Supabase HTTP boundary)", () => {
   });
 
   it("supports explicit vote removal as a separate operation for post targets", async () => {
-    state.rpc.mockResolvedValueOnce({
+    mockWrite({ value: {
       targetType: "post",
       targetId: "post-1",
       revision: 4,
       direction: null,
       tier: null,
       replayed: false,
-    });
+    } });
     const result = await request("POST", "posts", "post-1", "bob", {
       direction: null,
       tier: null,
@@ -372,26 +383,52 @@ describe("versioned weighted vote API (mocked Supabase HTTP boundary)", () => {
 
   it("maps stale revisions and remove-first conflicts to stable client errors", async () => {
     const SupabaseError = (await import("../lib/supabase")).SupabaseError;
-    state.rpc.mockRejectedValueOnce(new SupabaseError("conflict", 400, JSON.stringify({ code: "40001" })));
+    mockWrite({ error: new SupabaseError("conflict", 400, JSON.stringify({ code: "40001" })) });
     const stale = await request("POST", "posts", "post-1", "alice", {
-      direction: "upvote", tier: "life", expectedRevision: 2, operationId: opId,
+      direction: "upvote", tier: "life", expectedRevision: 3, operationId: opId,
     });
     expect(stale.response.status).toBe(409);
     expect(stale.body.code).toBe("VOTE_REVISION_CONFLICT");
 
-    state.rpc.mockRejectedValueOnce(new SupabaseError("conflict", 400, JSON.stringify({ code: "23514", message: "Remove your current position before selecting another" })));
+    mockWrite({ error: new SupabaseError("conflict", 400, JSON.stringify({ code: "23514", message: "Remove your current position before selecting another" })) });
     const removeFirst = await request("POST", "posts", "post-1", "alice", {
       direction: "downvote", tier: "house", expectedRevision: 3, operationId: opId,
     });
     expect(removeFirst.response.status).toBe(409);
     expect(removeFirst.body.code).toBe("REMOVE_POSITION_FIRST");
 
-    state.rpc.mockRejectedValueOnce(new SupabaseError("conflict", 400, JSON.stringify({ code: "23514", message: "Existing vote requires review" })));
+    mockWrite({ error: new SupabaseError("conflict", 400, JSON.stringify({ code: "23514", message: "Existing vote requires review" })) });
     const review = await request("POST", "posts", "post-1", "alice", {
       direction: null, tier: null, expectedRevision: 3, operationId: opId,
     });
     expect(review.response.status).toBe(409);
     expect(review.body.code).toBe("VOTE_NEEDS_REVIEW");
+  });
+
+  it("never sends a stale revision to the writer", async () => {
+    mockWrite({ value: null });
+    const stale = await request("POST", "posts", "post-1", "alice", {
+      direction: "downvote", tier: "house", expectedRevision: 2, operationId: opId,
+    });
+    expect(stale.response.status).toBe(409);
+    expect(stale.body.code).toBe("VOTE_REVISION_CONFLICT");
+
+    const retried = await request("POST", "posts", "post-1", "alice", {
+      direction: "upvote", tier: "life", expectedRevision: 2, operationId: opId,
+    });
+    expect(retried.response.status).toBe(200);
+    expect(retried.body).toMatchObject({ revision: 3, replayed: true });
+    expect(writes()).toHaveLength(0);
+  });
+
+  it("treats the PT409 database conflict like a revision conflict", async () => {
+    const SupabaseError = (await import("../lib/supabase")).SupabaseError;
+    mockWrite({ error: new SupabaseError("conflict", 409, JSON.stringify({ code: "PT409" })) });
+    const result = await request("POST", "posts", "post-1", "alice", {
+      direction: "upvote", tier: "life", expectedRevision: 3, operationId: opId,
+    });
+    expect(result.response.status).toBe(409);
+    expect(result.body.code).toBe("VOTE_REVISION_CONFLICT");
   });
 
   it("does not leak database errors or malformed RPC responses", async () => {

@@ -1,4 +1,5 @@
-import { Router, type IRouter } from "express";
+import { isDeepStrictEqual } from "node:util";
+import { Router, type IRouter , type Response } from "express";
 import { z } from "zod";
 import { supabase, SupabaseError } from "../lib/supabase";
 import { parseSupabaseErrorBody } from "../lib/http-errors";
@@ -41,6 +42,19 @@ function publicState(row: OnboardingRow) {
     scratch: row.scratch ?? {},
     revision: Number(row.revision ?? 0),
   };
+}
+
+function sendRevisionConflict(res: Response) {
+  res.status(409).json({
+    error: "Onboarding changed in another session. Reload the latest state before continuing.",
+    code: "ONBOARDING_REVISION_CONFLICT",
+  });
+}
+
+/** Whether the saved row already holds exactly what this step asked for. */
+function alreadyApplied(row: OnboardingRow, step: string, expectedRevision: number, scratch: Record<string, unknown>) {
+  return Number(row.revision) === expectedRevision + 1 && row.current_step === step &&
+    Object.entries(scratch).every(([key, value]) => isDeepStrictEqual((row.scratch ?? {})[key], value));
 }
 
 function isRevisionConflict(error: unknown): boolean {
@@ -103,6 +117,20 @@ router.patch("/onboarding/step/:step", async (req, res) => {
   }
 
   try {
+    // PostgREST retries the database's 40001 conflict without limit, so a stale
+    // revision must be refused here and never sent to the writer.
+    const saved = await supabase.getOne<OnboardingRow>("onboarding", {
+      filters: { user_id: `eq.${req.mappedUserId}` },
+      select: "user_id,current_step,profile_completed_at,interests_completed_at,personality_completed_at,experts_completed_at,completed_at,scratch,revision",
+    });
+    if (saved && saved.user_id === req.mappedUserId && Number(saved.revision ?? 0) !== parsed.data.expectedRevision) {
+      if (alreadyApplied(saved, step.data, parsed.data.expectedRevision, parsed.data.scratch)) {
+        res.json({ ok: true, replayed: true, ...publicState(saved) });
+      } else {
+        sendRevisionConflict(res);
+      }
+      return;
+    }
     const row = await supabase.rpc<OnboardingRow>("advance_onboarding_v2", {
       p_user_id: req.mappedUserId!,
       p_expected_revision: parsed.data.expectedRevision,
@@ -119,10 +147,7 @@ router.patch("/onboarding/step/:step", async (req, res) => {
     res.json({ ok: true, replayed: row.replayed === true, ...publicState(row) });
   } catch (error) {
     if (isRevisionConflict(error)) {
-      res.status(409).json({
-        error: "Onboarding changed in another session. Reload the latest state before continuing.",
-        code: "ONBOARDING_REVISION_CONFLICT",
-      });
+      sendRevisionConflict(res);
       return;
     }
     if (parseSupabaseErrorBody(error).code === "23505") {

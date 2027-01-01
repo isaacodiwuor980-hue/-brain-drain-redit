@@ -608,7 +608,8 @@ describe("complete local migration chain (no vector)", () => {
       `);
       expect(featureFlags.rows).toEqual([{
         // 27 historical flags + mutual_match_v1 (20261218130000, default off).
-        total: 28,
+        // ...plus user_blocks_v1 (20261231090000, default off).
+        total: 29,
         enabled_count: 0,
         anon_select: false,
         auth_select: false,

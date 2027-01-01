@@ -116,7 +116,7 @@ describe("shared Circle invitation API", () => {
   it("creates a bounded, expiring invitation with an idempotency key and returns the bearer token once", async () => {
     state.rpc.mockResolvedValueOnce([{
       invitation_id: invitationId,
-      expires_at: "2027-01-01T00:00:00.000Z",
+      expires_at: "2099-01-01T00:00:00.000Z",
       max_uses: 3,
       use_count: 0,
       revoked_at: null,
@@ -183,7 +183,7 @@ describe("shared Circle invitation API", () => {
       image: null,
       member_count: 8,
       privacy: "private",
-      expires_at: "2027-01-01T00:00:00.000Z",
+      expires_at: "2099-01-01T00:00:00.000Z",
       max_uses: 1,
       use_count: 0,
     }]);
@@ -209,7 +209,7 @@ describe("shared Circle invitation API", () => {
       target_user_id: null,
       max_uses: 1,
       use_count: 0,
-      expires_at: "2027-01-01T00:00:00.000Z",
+      expires_at: "2099-01-01T00:00:00.000Z",
       revoked_at: null,
       created_at: "2026-12-22T12:00:00.000Z",
     }]);

@@ -47,7 +47,6 @@
   "vars": {
     "NODE_ENV": "production",
     "TRUST_PROXY": "1",
-    "CANONICAL_ORIGIN": "https://mindspool.app",
     "CSP_FRAME_ANCESTORS": "'self'",
     "ANALYTICS_DISABLE_FILE_STORAGE": "true",
     "SUPABASE_POST_MODERATION_ENABLED": "true",

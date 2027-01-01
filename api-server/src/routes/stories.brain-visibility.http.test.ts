@@ -71,7 +71,7 @@ function story(id: string, brainId: string | null) {
     attachments: [],
     brain_id: brainId,
     created_at: "2026-12-05T10:00:00.000Z",
-    expires_at: "2027-01-06T10:00:00.000Z",
+    expires_at: "2099-01-06T10:00:00.000Z",
     visibility: "public",
   };
 }

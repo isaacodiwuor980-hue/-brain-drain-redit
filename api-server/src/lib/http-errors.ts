@@ -56,7 +56,9 @@ export function parseSupabaseErrorBody(error: unknown): ParsedSupabaseError {
   }
   const record = parsed as Record<string, unknown>;
   return {
-    code: typeof record.code === "string" ? record.code : "",
+    // PT409 is the conflict code that PostgREST does not retry. It means the
+    // same as the older 40001, so callers only need to know one.
+    code: record.code === "PT409" ? "40001" : typeof record.code === "string" ? record.code : "",
     message: typeof record.message === "string" ? record.message : "",
   };
 }

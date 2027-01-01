@@ -2,6 +2,13 @@
 
 This checklist records verified repository work and remaining acceptance gates. A checked item means the change is present and its stated verification was completed; it does not imply that a separate connected-service or deployment gate has passed.
 
+## Stale-write retry loop, user blocking and asset repair (1 January 2027)
+
+- [x] **Retry loop**: functions raising `40001` are retried by PostgREST without limit (reproduced on a local PostgREST 12.2.3 replica). The vote and onboarding routes now refuse a stale revision before calling the writer, and treat `PT409` as a conflict. Replica check: stale vote returns 409 and is never sent to the database.
+- [ ] **Database fix not applied to the live project**: `20270101090000_conflict_errcode_pt409_v1.sql` is source-only and needs the owner's approval. Until then, two API instances racing on the same revision, and the other functions that raise `40001`, can still loop.
+- [x] **User blocking**: block menu and blocked-accounts list behind `VITE_ENABLE_USER_BLOCKS` (default off); its migration is not applied.
+- [x] Replaced the corrupted `public/opengraph.jpg`; removed the third-party `mindspool.app` domain from deployment config; fixed test dates that expired on 1 January 2027.
+
 ## Direct-to-Feed Guest Entry, Post/Story Deletion Sync, `@Mention`/`#Tag` Composer & Card Tagging, and Circles/Brains Knowledge Integration — `arena/6d15e837-brain-drain-redit` (28 December 2026)
 
 - [x] **Direct-to-Feed Local Guest Entry (`auth/{AuthContext,SignInScreen,AuthContext.onboarding.test}.ts(x)`, `layout/AppShell.tsx`, `pages/HomeFeed.tsx`, `onboarding/OnboardingFlow.tsx`)**: Unauthenticated visits now open the live Home Feed in local guest mode automatically instead of gating at `SignInScreen`, with explicit `Sign In` / `Sign up` triggers (`openSignIn()` / `openSignUp()`), `"Back to Home Feed"` on `SignInScreen`, a dismissible Guest indicator banner (`"mindspool-guest-banner-dismissed"`), non-blocking onboarding recovery for guest sessions, and preserved account sign-out routing (`"Log in to MindSpool"`).

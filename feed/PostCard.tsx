@@ -63,7 +63,9 @@ import { useWeightedPostVote } from "@/hooks/use-weighted-post-vote";
 import { useRepost } from "@/hooks/use-repost";
 import { postVoteActionCopy } from "@/lib/post-vote-action-copy";
 import { hidePostLocally, reportPostLocally } from "@/lib/local-post-prefs";
+import { env } from "@/lib/env";
 import { sendPostReport } from "@/lib/api/post-reports";
+import { blockAccount } from "@/lib/api/blocks";
 import type { WeightedVoteDirection, WeightedVoteTier } from "@/lib/api/weighted-votes";
 import { deleteMyLocalPost } from "@/hooks/use-my-posts";
 import { TaggedText } from "./TaggedText";
@@ -306,6 +308,19 @@ export function PostCard({
       if ((err as Error)?.name !== "AbortError") {
         await handleCopyPostLink("Sharing was interrupted, so the post link was copied instead.");
       }
+    }
+  };
+
+  const canBlockAuthor = env.features.userBlocks && env.apiEnabled && post.localOnly !== true
+    && Boolean(currentUserId) && Boolean(post.userId) && post.userId !== currentUserId;
+
+  const handleBlockAuthor = async () => {
+    if (!window.confirm("Block this account? You will stop seeing each other's posts.")) return;
+    try {
+      await blockAccount(post.userId);
+      toast({ title: "Account blocked", description: "Refresh your feed to remove their posts. You can unblock them in Settings." });
+    } catch {
+      toast({ title: "Couldn't block this account", description: "Please try again.", variant: "destructive" });
     }
   };
 
@@ -627,6 +642,11 @@ export function PostCard({
                   <DropdownMenuItem onClick={() => handleModerationWait("Hide Post")}>
                     Hide
                   </DropdownMenuItem>
+                  {canBlockAuthor && (
+                    <DropdownMenuItem onClick={() => void handleBlockAuthor()}>
+                      Block account
+                    </DropdownMenuItem>
+                  )}
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
