@@ -433,7 +433,7 @@ export function StoriesBar() {
             className="flex-shrink-0 snap-start cursor-pointer group outline-none"
             onClick={() => setIsAddingNote(true)}
           >
-            <div className="relative w-24 sm:w-28 aspect-[9/16] rounded-xl border-2 border-dashed border-primary/50 bg-card hover:bg-muted/50 flex flex-col items-center justify-center gap-2 transition-all duration-200 group-hover:scale-[1.03] group-active:scale-[0.97]">
+            <div className="relative w-[4.75rem] sm:w-24 aspect-[3/4] rounded-xl border border-border bg-card hover:bg-muted/50 flex flex-col items-center justify-center gap-2 transition-all duration-200 group-hover:scale-[1.03] group-active:scale-[0.97]">
               <div className="w-9 h-9 rounded-full bg-primary/10 flex items-center justify-center">
                 <Plus className="w-5 h-5 text-primary" />
               </div>
@@ -470,7 +470,7 @@ export function StoriesBar() {
                 onClick={() => handleStoryClick(uid)}
                 className="flex-shrink-0 snap-start cursor-pointer group outline-none"
               >
-                <div className={`relative w-24 sm:w-28 aspect-[9/16] rounded-xl p-[2px] transition-transform duration-200 group-hover:scale-[1.03] group-active:scale-[0.97] ${allViewed ? "bg-border/60" : "bg-gradient-to-tr from-primary via-amber-500 to-yellow-400"}`}>
+                <div className={`relative w-[4.75rem] sm:w-24 aspect-[3/4] rounded-xl p-[2px] transition-transform duration-200 group-hover:scale-[1.03] group-active:scale-[0.97] ${allViewed ? "bg-border/60" : "bg-gradient-to-tr from-primary via-amber-500 to-yellow-400"}`}>
                   <div className={`relative w-full h-full rounded-[10px] overflow-hidden bg-card ${allViewed ? "opacity-85" : ""}`}>
                     {previewVideoUrl ? (
                       <SmartMedia src={previewVideoUrl} alt={`${displayName}'s story video`} isVideo poster={previewPoster} />

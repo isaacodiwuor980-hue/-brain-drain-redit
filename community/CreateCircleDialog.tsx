@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useLocation } from "wouter";
 import {
   Dialog,
   DialogContent,
@@ -30,14 +31,14 @@ const MAX_IMAGE_BYTES = 1024 * 1024; // 1MB cap for circle images
 export function CreateCircleDialog() {
   const { addCommunity, isShared } = useCommunities();
   const { toast } = useToast();
+  const [, navigate] = useLocation();
   const { user } = useAuth();
   const currentDisplayName = displayNameOr(user);
 
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  // Room migration (Phase 4): mission is required for new Rooms; scope is
-  // optional. These populate the `charter` field on the Community record.
+  // Mission and scope are optional. These populate the `charter` field on the Community record.
   const [mission, setMission] = useState("");
   const [scope, setScope] = useState("");
   const [category, setCategory] = useState("");
@@ -94,14 +95,6 @@ export function CreateCircleDialog() {
 
   const handleCreate = async () => {
     if (!name.trim()) return;
-    if (!mission.trim()) {
-      toast({
-        title: "Mission required",
-        description: "Describe this Circle's mission before creating it.",
-        variant: "destructive",
-      });
-      return;
-    }
     if (isCreating) return; // guard against rapid double-click
     setIsCreating(true);
     try {
@@ -109,12 +102,13 @@ export function CreateCircleDialog() {
       // tags, language, location, allowMature were silently dropped.
       const tagsArray = normaliseCircleTags(tags);
       const currentUserId = userIdOr(user);
+      const circleId = crypto.randomUUID();
       await addCommunity({
-        id: crypto.randomUUID(),
+        id: circleId,
         name: name.trim(),
         description: description.trim(),
         // Room migration (Phase 4): store the charter.
-        charter: { mission: mission.trim(), scope: scope.trim() || description.trim() || "" },
+        charter: { mission: mission.trim() || description.trim() || name.trim(), scope: scope.trim() || description.trim() || "" },
         // Room migration (Phase 4): the creator is a member + steward from
         // the start so the Room is usable and has an owner to manage roles.
         joinStatus: "member",
@@ -154,6 +148,8 @@ export function CreateCircleDialog() {
           ? "Your Circle is now available to members."
           : "Your Circle is saved on this device only.",
       });
+      // Land inside the new Circle, where the post box is.
+      navigate(`/circles/${encodeURIComponent(circleId)}`);
     } catch (error) {
       toast({
         title: "Couldn't create Circle",
@@ -180,8 +176,7 @@ export function CreateCircleDialog() {
 
         <div className="space-y-6 pt-4">
           <div className="space-y-4">
-            <h3 className="text-lg font-semibold">Basic Information</h3>
-            <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2 sm:col-span-2">
                 <Label>Circle Name</Label>
                 <Input
@@ -198,11 +193,79 @@ export function CreateCircleDialog() {
                   placeholder="What is the focus of this Circle?"
                 />
               </div>
-              {/* Room migration (Phase 4): mission (required) + scope. These
-                  populate the Room's charter. */}
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            <h3 id="create-circle-privacy-label" className="text-lg font-semibold">Who can join</h3>
+            <div
+              role="radiogroup"
+              aria-labelledby="create-circle-privacy-label"
+              className="grid gap-4 sm:grid-cols-3"
+            >
+              <button
+                type="button"
+                role="radio"
+                aria-checked={privacy === "public"}
+                onClick={() => setPrivacy("public")}
+                className={`rounded-xl border bg-card p-4 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${privacy === "public" ? "border-primary ring-1 ring-primary" : "hover:border-primary/50"}`}
+              >
+                <Globe className="w-6 h-6 mb-2 text-blue-500" aria-hidden="true" />
+                <div className="text-base font-semibold leading-none tracking-tight">Public · Open</div>
+                <p className="mt-1.5 text-xs text-muted-foreground">
+                  Anyone can discover and join.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                role="radio"
+                aria-checked={privacy === "restricted"}
+                onClick={() => setPrivacy("restricted")}
+                className={`rounded-xl border bg-card p-4 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${privacy === "restricted" ? "border-primary ring-1 ring-primary" : "hover:border-primary/50"}`}
+              >
+                <ShieldAlert className="w-6 h-6 mb-2 text-yellow-500" aria-hidden="true" />
+                <div className="text-base font-semibold leading-none tracking-tight">Restricted · Gated</div>
+                <p className="mt-1.5 text-xs text-muted-foreground">
+                  Visible publicly. Joining requires approval.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                role="radio"
+                aria-checked={privacy === "private"}
+                disabled={isShared && !env.features.sharedCircleInvitations}
+                onClick={() => {
+                  if (!isShared || env.features.sharedCircleInvitations) setPrivacy("private");
+                }}
+                className={`rounded-xl border bg-card p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${isShared && !env.features.sharedCircleInvitations ? "opacity-50 cursor-not-allowed" : "cursor-pointer"} ${privacy === "private" ? "border-primary ring-1 ring-primary" : "hover:border-primary/50"}`}
+              >
+                <Lock className="w-6 h-6 mb-2 text-red-500" aria-hidden="true" />
+                <div className="text-base font-semibold leading-none tracking-tight">
+                  {isShared ? "Private · Invite-only" : "Private · Device-only"}
+                </div>
+                <p className="mt-1.5 text-xs text-muted-foreground">
+                  {isShared
+                    ? env.features.sharedCircleInvitations
+                      ? "Only invited accounts can discover or join this Circle."
+                      : "Unavailable until the secure invitation release gate is enabled."
+                    : "Saved on this device only. Not encrypted or shared; do not use for sensitive content."}
+                </p>
+              </button>
+            </div>
+          </div>
+
+          <details className="group rounded-[16px] border">
+            <summary className="flex min-h-11 cursor-pointer items-center px-4 text-sm font-medium">
+              More options: photo, mission, tags and language
+            </summary>
+            <div className="space-y-4 border-t p-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              {/* Mission and scope populate the Circle's charter. */}
               <div className="space-y-2 sm:col-span-2">
                 <Label>
-                  Mission <span className="text-destructive">*</span>
+                  Mission (optional)
                 </Label>
                 <Textarea
                   value={mission}
@@ -351,68 +414,6 @@ export function CreateCircleDialog() {
                 />
               </div>
             </div>
-          </div>
-
-          <div className="space-y-4">
-            <h3 id="create-circle-privacy-label" className="text-lg font-semibold">Privacy Selection</h3>
-            <div
-              role="radiogroup"
-              aria-labelledby="create-circle-privacy-label"
-              className="grid gap-4 sm:grid-cols-3"
-            >
-              <button
-                type="button"
-                role="radio"
-                aria-checked={privacy === "public"}
-                onClick={() => setPrivacy("public")}
-                className={`rounded-xl border bg-card p-4 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${privacy === "public" ? "border-primary ring-1 ring-primary" : "hover:border-primary/50"}`}
-              >
-                <Globe className="w-6 h-6 mb-2 text-blue-500" aria-hidden="true" />
-                <div className="text-base font-semibold leading-none tracking-tight">Public · Open</div>
-                <p className="mt-1.5 text-xs text-muted-foreground">
-                  Anyone can discover and join.
-                </p>
-              </button>
-
-              <button
-                type="button"
-                role="radio"
-                aria-checked={privacy === "restricted"}
-                onClick={() => setPrivacy("restricted")}
-                className={`rounded-xl border bg-card p-4 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${privacy === "restricted" ? "border-primary ring-1 ring-primary" : "hover:border-primary/50"}`}
-              >
-                <ShieldAlert className="w-6 h-6 mb-2 text-yellow-500" aria-hidden="true" />
-                <div className="text-base font-semibold leading-none tracking-tight">Restricted · Gated</div>
-                <p className="mt-1.5 text-xs text-muted-foreground">
-                  Visible publicly. Joining requires approval.
-                </p>
-              </button>
-
-              <button
-                type="button"
-                role="radio"
-                aria-checked={privacy === "private"}
-                disabled={isShared && !env.features.sharedCircleInvitations}
-                onClick={() => {
-                  if (!isShared || env.features.sharedCircleInvitations) setPrivacy("private");
-                }}
-                className={`rounded-xl border bg-card p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${isShared && !env.features.sharedCircleInvitations ? "opacity-50 cursor-not-allowed" : "cursor-pointer"} ${privacy === "private" ? "border-primary ring-1 ring-primary" : "hover:border-primary/50"}`}
-              >
-                <Lock className="w-6 h-6 mb-2 text-red-500" aria-hidden="true" />
-                <div className="text-base font-semibold leading-none tracking-tight">
-                  {isShared ? "Private · Invite-only" : "Private · Device-only"}
-                </div>
-                <p className="mt-1.5 text-xs text-muted-foreground">
-                  {isShared
-                    ? env.features.sharedCircleInvitations
-                      ? "Only invited accounts can discover or join this Circle."
-                      : "Unavailable until the secure invitation release gate is enabled."
-                    : "Saved on this device only. Not encrypted or shared; do not use for sensitive content."}
-                </p>
-              </button>
-            </div>
-          </div>
-
           <div className="space-y-4">
             <h3 className="text-lg font-semibold">Content Settings</h3>
             <div className="flex items-center justify-between p-4 border rounded-[16px] bg-card">
@@ -426,11 +427,14 @@ export function CreateCircleDialog() {
             </div>
           </div>
 
+            </div>
+          </details>
+
           <Button
             className="w-full mt-4"
             size="lg"
             onClick={handleCreate}
-            disabled={isCreating || !name.trim() || !mission.trim()}
+            disabled={isCreating || !name.trim()}
           >
             {isCreating ? "Creating…" : "Create Circle"}
           </Button>

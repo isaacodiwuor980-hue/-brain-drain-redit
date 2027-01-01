@@ -119,7 +119,7 @@ describe("Create Circle tags", () => {
     expect(toastSpy).toHaveBeenCalledWith(expect.objectContaining({ title: "Circle created" }));
   });
 
-  it("keeps the create action disabled until name and mission are filled", async () => {
+  it("needs only a name; the mission is optional", async () => {
     const submit = () => buttonByText("Create Circle");
     expect(submit().disabled).toBe(true);
     await act(async () => {
@@ -129,15 +129,15 @@ describe("Create Circle tags", () => {
 
     setValue(
       container.querySelector('input[placeholder="e.g. Daily Hackers"]') as HTMLInputElement,
-      "No Mission",
-    );
-    expect(submit().disabled).toBe(true);
-
-    setValue(
-      container.querySelector('textarea[placeholder^="One sentence"]') as HTMLTextAreaElement,
-      "Have a mission.",
+      "Name Only",
     );
     expect(submit().disabled).toBe(false);
-    expect(addCommunity).not.toHaveBeenCalled();
+    await act(async () => {
+      submit().click();
+    });
+    expect(addCommunity).toHaveBeenCalledWith(expect.objectContaining({
+      name: "Name Only",
+      charter: expect.objectContaining({ mission: "Name Only" }),
+    }));
   });
 });

@@ -480,7 +480,7 @@ export function AppShell({ children }: AppShellProps) {
 
       {/* Mobile Bottom Nav — primary destinations within thumb reach like Threads / X */}
       <nav
-        className="md:hidden fixed bottom-0 left-0 right-0 h-[calc(3.5rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] bg-background/90 backdrop-blur-xl border-t border-border/40 flex items-stretch justify-around px-2 z-50"
+        className="md:hidden fixed bottom-0 left-0 right-0 h-[calc(3.5rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] bg-background/90 backdrop-blur-xl border-t border-border/40 flex items-stretch justify-around px-2 z-40"
         aria-label="Primary"
       >
         {bottomNavItems.map((item) => {

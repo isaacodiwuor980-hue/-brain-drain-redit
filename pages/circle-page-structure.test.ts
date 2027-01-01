@@ -21,7 +21,7 @@ describe("Circle page structure", () => {
   it("opens with the group header: cover, overlapping avatar, name, privacy · members", () => {
     expect(page).toContain("community.coverImage || community.image");
     expect(page).toContain("h-24 w-24");
-    expect(page).toContain("{community.memberCount.toLocaleString()} members");
+    expect(page).toContain(`{community.memberCount.toLocaleString()} {community.memberCount === 1 ? "member" : "members"}`);
     expect(page).toContain("{privacy.label}");
   });
 

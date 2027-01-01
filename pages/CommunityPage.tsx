@@ -183,29 +183,22 @@ export function CommunityPage() {
   ];
 
   return (
-    <div className="p-6 md:p-10 max-w-6xl mx-auto space-y-8">
-      <div
-        role="status"
-        className="rounded-xl border border-border/50 bg-muted/30 px-4 py-3 text-sm text-muted-foreground"
-      >
-        Circles, membership changes, check-ins and requests are stored on this device only. Other
-        members cannot see them until server-side Circle services are enabled.
-      </div>
+    <div className="mx-auto max-w-6xl space-y-6 px-4 py-4 md:p-10">
       {/* Opening the Circles destination must land on the Circles themselves.
           The old default was "connections", so every visitor arrived on the
           "People discovery is not connected" panel. */}
       <Tabs defaultValue="civilization" className="w-full">
         <TabsList
           aria-label="Circle sections"
-          className="mb-6 grid w-full grid-cols-3 max-w-2xl mx-auto"
+          className="mb-4 grid w-full grid-cols-3 max-w-2xl mx-auto"
         >
           <TabsTrigger value="civilization" className="gap-1 px-1 text-xs sm:gap-2 sm:px-3 sm:text-sm">
-            <Users className="w-4 h-4" /> Civilization
+            <Users className="w-4 h-4" /> Circles
           </TabsTrigger>
           <TabsTrigger value="connections" className="gap-1 px-1 text-xs sm:gap-2 sm:px-3 sm:text-sm">
             <Network className="w-4 h-4" />
-            <span className="hidden md:inline">Purpose-Based</span>
-            <span className="md:hidden">Purpose</span>
+            <span className="hidden md:inline">Find people</span>
+            <span className="md:hidden">People</span>
           </TabsTrigger>
           <TabsTrigger value="leaderboard" className="gap-1 px-1 text-xs sm:gap-2 sm:px-3 sm:text-sm">
             <Award className="w-4 h-4" /> Leaderboard
@@ -224,7 +217,7 @@ export function CommunityPage() {
               <div className="relative w-full md:w-64">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <Input
-                  placeholder="Search civilization..."
+                  placeholder="Search Circles..."
                   className="pl-9"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
@@ -233,67 +226,6 @@ export function CommunityPage() {
               <CreateCircleDialog />
             </div>
           </div>
-
-          {/* Daily Check-In Section */}
-          <Card className="bg-gradient-to-r from-card to-card/50 border-primary/20 shadow-sm">
-            <CardContent className="pt-6">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-                <div className="flex-1 space-y-4">
-                  <div>
-                    <h2 className="text-xl font-bold flex items-center gap-2">
-                      <Activity className="w-5 h-5 text-primary" />
-                      How's your momentum today?
-                    </h2>
-                    <p className="text-sm text-muted-foreground">
-                      Record a personal check-in. Point rewards and streak updates are paused.
-                    </p>
-                  </div>
-
-                  <div className="flex gap-2">
-                    {moodEmojis.map((m) => (
-                      <button
-                        key={m.score}
-                        type="button"
-                        aria-label={`Mood ${m.score}`}
-                        aria-pressed={moodScore === m.score}
-                        onClick={() => setMoodScore(m.score)}
-                        className={`text-3xl transition-transform hover:scale-110 p-2 rounded-full ${moodScore === m.score ? "bg-primary/20 scale-110" : "grayscale hover:grayscale-0"}`}
-                      >
-                        {m.emoji}
-                      </button>
-                    ))}
-                  </div>
-
-                  <form
-                    className="flex flex-col gap-3 sm:flex-row"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      void handleGlobalCheckIn();
-                    }}
-                  >
-                    <Input
-                      placeholder="What are you focusing on today?"
-                      value={checkinMessage}
-                      onChange={(e) => setCheckinMessage(e.target.value)}
-                      className="max-w-md"
-                    />
-                    <Button type="submit" disabled={isCheckingIn} aria-busy={isCheckingIn || undefined}>
-                      {isCheckingIn ? "Contributing…" : "Contribute"}
-                    </Button>
-                  </form>
-                </div>
-
-                <div className="bg-background/50 rounded-[16px] p-4 min-w-[200px] border flex flex-col items-center justify-center text-center">
-                  <Flame className="w-8 h-8 text-orange-500 mb-2" />
-                  <div className="text-2xl font-bold">
-                    {todaysGlobalCheckins > 0 ? "Done!" : "Pending"}
-                  </div>
-                  <div className="text-sm text-muted-foreground">Today's Contribution</div>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
 
           {knowledgeAreas.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">
@@ -594,6 +526,69 @@ export function CommunityPage() {
               </div>
             </div>
           )}
+
+          {/* Daily Check-In Section */}
+          <Card className="bg-gradient-to-r from-card to-card/50 border-primary/20 shadow-sm">
+            <CardContent className="pt-6">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+                <div className="flex-1 space-y-4">
+                  <div>
+                    <h2 className="text-xl font-bold flex items-center gap-2">
+                      <Activity className="w-5 h-5 text-primary" />
+                      How's your momentum today?
+                    </h2>
+                    <p className="text-sm text-muted-foreground">
+                      Record a personal check-in. Point rewards and streak updates are paused.
+                    </p>
+                  </div>
+
+                  <div className="flex gap-2">
+                    {moodEmojis.map((m) => (
+                      <button
+                        key={m.score}
+                        type="button"
+                        aria-label={`Mood ${m.score}`}
+                        aria-pressed={moodScore === m.score}
+                        onClick={() => setMoodScore(m.score)}
+                        className={`text-3xl transition-transform hover:scale-110 p-2 rounded-full ${moodScore === m.score ? "bg-primary/20 scale-110" : "grayscale hover:grayscale-0"}`}
+                      >
+                        {m.emoji}
+                      </button>
+                    ))}
+                  </div>
+
+                  <form
+                    className="flex flex-col gap-3 sm:flex-row"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void handleGlobalCheckIn();
+                    }}
+                  >
+                    <Input
+                      placeholder="What are you focusing on today?"
+                      value={checkinMessage}
+                      onChange={(e) => setCheckinMessage(e.target.value)}
+                      className="max-w-md"
+                    />
+                    <Button type="submit" disabled={isCheckingIn} aria-busy={isCheckingIn || undefined}>
+                      {isCheckingIn ? "Contributing…" : "Contribute"}
+                    </Button>
+                  </form>
+                </div>
+
+                <div className="bg-background/50 rounded-[16px] p-4 min-w-[200px] border flex flex-col items-center justify-center text-center">
+                  <Flame className="w-8 h-8 text-orange-500 mb-2" />
+                  <div className="text-2xl font-bold">
+                    {todaysGlobalCheckins > 0 ? "Done!" : "Pending"}
+                  </div>
+                  <div className="text-sm text-muted-foreground">Today's Contribution</div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+          <p role="status" className="text-center text-xs text-muted-foreground">
+            Circles, posts and check-ins are stored on this device only. Other members cannot see them yet.
+          </p>
         </TabsContent>
 
         <TabsContent value="connections" className="mt-0 space-y-4">

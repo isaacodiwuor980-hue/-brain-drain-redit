@@ -129,24 +129,24 @@ export function CircleComposer({ circleId, circleName, authorId, authorName, che
           ))}
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="grid grid-cols-4 gap-1 border-t pt-3">
         <input ref={fileInput} type="file" accept="image/*" multiple className="hidden" onChange={addPhotos} />
-        <Button type="button" variant="ghost" size="sm" onClick={() => fileInput.current?.click()}>
-          <ImagePlus className="mr-1.5 h-4 w-4" /> Photo
+        <Button type="button" variant="ghost" size="sm" className="h-14 flex-col gap-1 px-1 text-xs" onClick={() => fileInput.current?.click()}>
+          <ImagePlus className="h-5 w-5" /> Photo
         </Button>
-        <Button type="button" variant="ghost" size="sm" aria-pressed={isArticle} className={isArticle ? "bg-primary/15" : ""} onClick={() => { setIsArticle((v) => !v); setIsQuestion(false); }}>
-          <FileText className="mr-1.5 h-4 w-4" /> Article
+        <Button type="button" variant="ghost" size="sm" aria-pressed={isArticle} className={`h-14 flex-col gap-1 px-1 text-xs ${isArticle ? "bg-primary/15" : ""}`} onClick={() => { setIsArticle((v) => !v); setIsQuestion(false); }}>
+          <FileText className="h-5 w-5" /> Article
         </Button>
-        <Button type="button" variant="ghost" size="sm" aria-pressed={isQuestion} className={isQuestion ? "bg-primary/15" : ""} onClick={() => { setIsQuestion((v) => !v); setIsArticle(false); }}>
-          <CircleHelp className="mr-1.5 h-4 w-4" /> Ask
+        <Button type="button" variant="ghost" size="sm" aria-pressed={isQuestion} className={`h-14 flex-col gap-1 px-1 text-xs ${isQuestion ? "bg-primary/15" : ""}`} onClick={() => { setIsQuestion((v) => !v); setIsArticle(false); }}>
+          <CircleHelp className="h-5 w-5" /> Ask
         </Button>
-        <Button type="button" variant="ghost" size="sm" aria-pressed={showCheckIn} className={showCheckIn ? "bg-primary/15" : ""} onClick={() => setShowCheckIn((v) => !v)}>
-          <SmilePlus className="mr-1.5 h-4 w-4" /> Check in
+        <Button type="button" variant="ghost" size="sm" aria-pressed={showCheckIn} className={`h-14 flex-col gap-1 px-1 text-xs ${showCheckIn ? "bg-primary/15" : ""}`} onClick={() => setShowCheckIn((v) => !v)}>
+          <SmilePlus className="h-5 w-5" /> Check in
         </Button>
         <Button
           type="button"
           size="sm"
-          className="ml-auto rounded-full px-5"
+          className="col-span-4 mt-2 h-10 rounded-full"
           disabled={isPosting || (!content.trim() && photos.length === 0)}
           aria-busy={isPosting}
           onClick={() => void publish()}

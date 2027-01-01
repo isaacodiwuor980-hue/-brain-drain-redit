@@ -58,7 +58,7 @@ import { useSocial } from "@/hooks/use-social";
 import { useCommunities } from "@/hooks/use-communities";
 import { useMessages } from "@/hooks/use-messages";
 import { useOnlineStatus } from "@/hooks/use-online-status";
-import { POST_TIERS } from "@/lib/post-tiers";
+import { ReactionPicker } from "./ReactionPicker";
 import { useWeightedPostVote } from "@/hooks/use-weighted-post-vote";
 import { useRepost } from "@/hooks/use-repost";
 import { postVoteActionCopy } from "@/lib/post-vote-action-copy";
@@ -235,6 +235,30 @@ export function PostCard({
         ? "Only you can see this post, and people can't vote on their own posts."
         : copy.title,
     });
+  };
+
+  // The picker is for choosing a weight. Removing an existing position, or an
+  // unreconciled one, still goes through the dialog.
+  const pickingWeight = pendingVoteDirection !== null &&
+    !weightedVote.isNeedsReview && !weightedVote.state?.reaction;
+
+  const castVote = async (tier: WeightedVoteTier, clientX: number, clientY: number) => {
+    const direction = pendingVoteDirection;
+    if (!direction) return;
+    try {
+      await weightedVote.submit({ direction, tier });
+      if (direction === "upvote") {
+        void applyVoteReward(clientX, clientY);
+      } else {
+        triggerHaptic("light");
+      }
+      setPendingVoteDirection(null);
+      // Join the discussion: the server puts people who voted the other way
+      // near the top, without saying who they are.
+      setIsCommentsOpen(true);
+    } catch {
+      // The hook reports the server-confirmed failure.
+    }
   };
 
   const isBookmarked = isSaved(post.id);
@@ -926,7 +950,15 @@ export function PostCard({
               )}
             </div>
 
-            <div className="flex items-center justify-between sm:justify-start sm:gap-4 mt-3 text-muted-foreground pt-1">
+            <div className="relative flex items-center justify-between sm:justify-start sm:gap-4 mt-3 text-muted-foreground pt-1">
+              {pickingWeight && pendingVoteDirection && (
+                <ReactionPicker
+                  direction={pendingVoteDirection}
+                  disabled={!votesEnabled || weightedVote.isSubmitting}
+                  onPick={(tier, event) => void castVote(tier, event.clientX, event.clientY)}
+                  onClose={() => setPendingVoteDirection(null)}
+                />
+              )}
               <Button
                 variant="ghost"
                 size="sm"
@@ -934,10 +966,10 @@ export function PostCard({
                 aria-pressed={isUpvoted}
                 aria-disabled={!votesEnabled || undefined}
                 title={upvoteActionCopy.title}
-                className={`gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation ${isUpvoted ? "text-rose-500 bg-rose-500/10" : "text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10"}`}
+                className={`gap-1.5 h-10 min-w-10 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation ${isUpvoted ? "text-rose-500 bg-rose-500/10" : "text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10"}`}
                 onClick={() => startVote("upvote")}
               >
-                <ArrowBigUp className={`w-4 h-4 ${isUpvoted ? "fill-current" : ""}`} />
+                <ArrowBigUp className={`w-5 h-5 ${isUpvoted ? "fill-current" : ""}`} />
               </Button>
 
               <Button
@@ -947,10 +979,10 @@ export function PostCard({
                 aria-pressed={isDownvoted}
                 aria-disabled={!votesEnabled || undefined}
                 title={downvoteActionCopy.title}
-                className={`gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation ${isDownvoted ? "text-red-400 bg-red-400/10" : "text-muted-foreground hover:text-red-400 hover:bg-red-400/10"}`}
+                className={`gap-1.5 h-10 min-w-10 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation ${isDownvoted ? "text-red-400 bg-red-400/10" : "text-muted-foreground hover:text-red-400 hover:bg-red-400/10"}`}
                 onClick={() => startVote("downvote")}
               >
-                <ArrowBigDown className={`w-4 h-4 ${isDownvoted ? "fill-current" : ""}`} />
+                <ArrowBigDown className={`w-5 h-5 ${isDownvoted ? "fill-current" : ""}`} />
               </Button>
 
               {/* If it is a Question post, provide direct "Answer" action button */}
@@ -979,7 +1011,7 @@ export function PostCard({
                 size="sm"
                 aria-label={`${post.commentCount || 0} comments`}
                 aria-expanded={isCommentsOpen}
-                className={`gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation ${isCommentsOpen ? "text-sky-500 bg-sky-500/10" : "text-muted-foreground hover:text-sky-500 hover:bg-sky-500/10"}`}
+                className={`gap-1.5 h-10 min-w-10 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation ${isCommentsOpen ? "text-sky-500 bg-sky-500/10" : "text-muted-foreground hover:text-sky-500 hover:bg-sky-500/10"}`}
                 onClick={() => {
                   triggerHaptic("selection");
                   setIsCommentsOpen(!isCommentsOpen);
@@ -1002,7 +1034,7 @@ export function PostCard({
                   triggerHaptic("selection");
                   void repost.toggle();
                 }}
-                className={`gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation ${repost.reposted ? "text-emerald-500 bg-emerald-500/10" : "text-muted-foreground hover:text-emerald-500 hover:bg-emerald-500/10"}`}
+                className={`gap-1.5 h-10 min-w-10 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation ${repost.reposted ? "text-emerald-500 bg-emerald-500/10" : "text-muted-foreground hover:text-emerald-500 hover:bg-emerald-500/10"}`}
               >
                 <Repeat className="w-4 h-4" aria-hidden />
                 {repost.count > 0 && (
@@ -1054,7 +1086,7 @@ export function PostCard({
       </Card>
 
       <Dialog
-        open={pendingVoteDirection !== null}
+        open={pendingVoteDirection !== null && !pickingWeight}
         onOpenChange={(open) => {
           if (!open) setPendingVoteDirection(null);
         }}
@@ -1102,46 +1134,7 @@ export function PostCard({
                 {weightedVote.isSubmitting ? "Removing…" : "Remove current position"}
               </Button>
             </div>
-          ) : (
-            <div className="space-y-2">
-              {POST_TIERS.map(({ tier, label, description, shown }) => (
-                <Button
-                  key={tier}
-                  className="w-full h-auto justify-between py-3"
-                  variant="outline"
-                  disabled={!votesEnabled || weightedVote.isSubmitting}
-                  onClick={async (e) => {
-                    if (!pendingVoteDirection) return;
-                    const activating = pendingVoteDirection;
-                    const { clientX, clientY } = e;
-                    try {
-                      await weightedVote.submit({
-                        direction: pendingVoteDirection,
-                        tier: tier as WeightedVoteTier,
-                      });
-                      if (activating === "upvote") {
-                        void applyVoteReward(clientX, clientY);
-                      } else {
-                        triggerHaptic("light");
-                      }
-                      setPendingVoteDirection(null);
-                      // Join the discussion: the server puts people who voted
-                      // the other way near the top, without saying who they are.
-                      setIsCommentsOpen(true);
-                    } catch {
-                      // The hook reports the server-confirmed failure.
-                    }
-                  }}
-                >
-                  <span className="flex flex-col items-start">
-                    <span className="font-semibold">{label}</span>
-                    <span className="text-xs text-muted-foreground">{description}</span>
-                  </span>
-                  <span className="text-xs text-muted-foreground" aria-label={`weight ${shown}`}>{shown}</span>
-                </Button>
-              ))}
-            </div>
-          )}
+          ) : null}
           <div className="text-xs text-muted-foreground">
             {weightedVote.isLoading ? "Checking your current position…" : ""}
             {!weightedVote.isAvailable && !weightedVote.isLoading

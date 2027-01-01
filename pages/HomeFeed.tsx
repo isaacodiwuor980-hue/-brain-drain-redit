@@ -1,5 +1,5 @@
 import { env } from "@/lib/env";
-import { useEffect, useState, useMemo, useCallback, useRef, lazy, Suspense } from "react";
+import { Fragment, useEffect, useState, useMemo, useCallback, useRef, lazy, Suspense } from "react";
 import { useSocial } from "@/hooks/use-social";
 import { PostCard } from "@/components/feed/PostCard";
 import { PostSkeleton } from "@/components/feed/PostSkeleton";
@@ -309,22 +309,34 @@ export function HomeFeed() {
     );
   }
 
-  return (
-    <div className="max-w-2xl mx-auto min-h-screen border-x border-border/50 bg-background/50">
-      <h1 className="sr-only">Home Feed</h1>
-      <div className="px-3 pt-2 md:hidden">
-        <a href="#home-posts" className="inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Jump to posts ↓</a>
-      </div>
-      <div className="bg-background pt-4 border-b border-border/40">
-        <Suspense fallback={<div className="h-24" aria-hidden="true" />}>
-          <StoriesBar />
-        </Suspense>
-      </div>
-
+  const feedExtras = (
+    <div className="-mx-2 flex flex-col sm:-mx-4">
+      {/* Phase 5 — Cold-start banner (dismissible) */}
+      {showColdStartBanner && !feedFailed && (
+        <div className="mx-3 mt-3 rounded-xl border border-primary/30 bg-primary/5 p-3">
+          <div className="flex items-start gap-3">
+            <div className="flex-1">
+              <p className="text-sm font-medium text-foreground">
+                Browse recent posts and discover Circles.
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Personalized feed ranking is currently unavailable.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleDismissBanner}
+              aria-label="Dismiss banner"
+              className="flex-shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted/30 hover:text-foreground transition-colors"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
       <MomentumWidget />
 
-      {/* PHASE 3 — frictionless onboarding: run a REAL decision brain here,
-          above the fold, before any feed data, auth prompt, or IDB read. */}
+      {/* Try a real decision brain without signing in. */}
       <div className="px-3 pt-3">
         {env.features.demoContent && (
           <QuickDecision
@@ -348,6 +360,109 @@ export function HomeFeed() {
           />
         )}
       </div>
+
+      {import.meta.env.DEV && (
+        <div className="p-4 border-b border-border/40">
+          <LiveSessionBanner />
+        </div>
+      )}
+
+      <div className="p-4 border-b border-border/40">
+        <DailyChallengesSection />
+      </div>
+
+      {/* Phase 3 mutual matching — renders nothing when gates are off or the
+          daily ranked list is empty (component owns its own section chrome). */}
+      <DailyTopMatches />
+
+      {askingYou.length > 0 && (
+        <section aria-label="Questions for you" className="p-4 border-b border-border/40">
+          <h2 className="text-sm font-semibold">People are asking about your subjects</h2>
+          <ul className="mt-2 space-y-2">
+            {askingYou.map((question) => (
+              <li key={question.id} className="flex items-center gap-3 rounded-xl border border-border/40 p-3">
+                <div className="min-w-0 flex-1">
+                  <p className="line-clamp-2 text-[13px]">{question.content}</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {question.commentCount ? `${question.commentCount} ${question.commentCount === 1 ? "reply" : "replies"}` : "No replies yet"}
+                  </p>
+                </div>
+                <Button size="sm" variant="outline" onClick={() => openCreator("answer", {
+                  id: question.id,
+                  title: question.content,
+                  details: question.questionDetails,
+                  authorName: question.authorName,
+                  communityId: question.communityId,
+                  communityName: question.communityName,
+                })}>
+                  Answer
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+    </div>
+  );
+
+  return (
+    <div className="max-w-2xl mx-auto min-h-screen border-x border-border/50 bg-background/50">
+      <h1 className="sr-only">Home Feed</h1>
+      <div className="bg-background pt-4 border-b border-border/40">
+        <Suspense fallback={<div className="h-24" aria-hidden="true" />}>
+          <StoriesBar />
+        </Suspense>
+      </div>
+
+      <div className="p-4 border-b border-border/40">
+        <button
+          type="button"
+          aria-label="Create a new post"
+          className="w-full flex items-center gap-3.5 bg-muted/20 p-3 rounded-2xl cursor-text hover:bg-muted/30 active:scale-[0.99] transition-all border border-border/40 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={() => openCreator("post")}
+        >
+          <span className="w-9 h-9 rounded-full bg-muted flex flex-shrink-0 items-center justify-center text-foreground font-semibold text-xs border border-border/40">
+            ME
+          </span>
+          <span className="flex-1 text-muted-foreground text-[14px]">
+            What's on your mind? Share a decision brain...
+          </span>
+          <span
+            aria-hidden="true"
+            className="inline-flex items-center justify-center rounded-full px-4 font-semibold h-7 bg-primary text-primary-foreground hover:bg-primary/90 text-xs shadow-none cursor-pointer"
+          >
+            Post
+          </span>
+        </button>
+        <div className="flex items-center justify-between gap-1 sm:gap-2 mt-2.5 px-1">
+          <Button
+            variant="ghost"
+            className="flex-1 gap-2 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/30 text-xs h-8 active:scale-95"
+            onClick={() => openCreator("question")}
+          >
+            <CircleHelp className="w-3.5 h-3.5" />
+            <span>Ask</span>
+          </Button>
+          <Button
+            variant="ghost"
+            className="flex-1 gap-2 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/30 text-xs h-8 active:scale-95"
+            onClick={() => openCreator("answer")}
+          >
+            <MessageSquare className="w-3.5 h-3.5" />
+            <span>Answer</span>
+          </Button>
+          <Button
+            variant="ghost"
+            className="flex-1 gap-2 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/30 text-xs h-8 active:scale-95"
+            onClick={() => openCreator("post")}
+          >
+            <PenSquare className="w-3.5 h-3.5" />
+            <span>Post</span>
+          </Button>
+        </div>
+      </div>
+
 
       {/* A failed feed fetch does not make unverified cached posts safe. */}
       {feedFailed && (
@@ -406,29 +521,6 @@ export function HomeFeed() {
         </div>
       )}
 
-      {/* Phase 5 — Cold-start banner (dismissible) */}
-      {showColdStartBanner && !feedFailed && (
-        <div className="mx-3 mt-3 rounded-xl border border-primary/30 bg-primary/5 p-3">
-          <div className="flex items-start gap-3">
-            <div className="flex-1">
-              <p className="text-sm font-medium text-foreground">
-                Browse recent posts and discover Circles.
-              </p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Personalized feed ranking is currently unavailable.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handleDismissBanner}
-              aria-label="Dismiss banner"
-              className="flex-shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted/30 hover:text-foreground transition-colors"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-      )}
 
       <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] md:top-0 z-20 bg-background/85 backdrop-blur-xl border-b border-border/40">
         <Tabs value={activeFeed} onValueChange={handleFeedChange} className="w-full">
@@ -456,100 +548,12 @@ export function HomeFeed() {
 
       {/* Circle discovery is presented below the feed; post topic IDs remain internal classification metadata. */}
 
-      {import.meta.env.DEV && (
-        <div className="p-4 border-b border-border/40">
-          <LiveSessionBanner />
-        </div>
-      )}
-
-      <div className="p-4 border-b border-border/40">
-        <DailyChallengesSection />
-      </div>
-
-      {/* Phase 3 mutual matching — renders nothing when gates are off or the
-          daily ranked list is empty (component owns its own section chrome). */}
-      <DailyTopMatches />
-
-      {askingYou.length > 0 && (
-        <section aria-label="Questions for you" className="p-4 border-b border-border/40">
-          <h2 className="text-sm font-semibold">People are asking about your subjects</h2>
-          <ul className="mt-2 space-y-2">
-            {askingYou.map((question) => (
-              <li key={question.id} className="flex items-center gap-3 rounded-xl border border-border/40 p-3">
-                <div className="min-w-0 flex-1">
-                  <p className="line-clamp-2 text-[13px]">{question.content}</p>
-                  <p className="text-[11px] text-muted-foreground">
-                    {question.commentCount ? `${question.commentCount} ${question.commentCount === 1 ? "reply" : "replies"}` : "No replies yet"}
-                  </p>
-                </div>
-                <Button size="sm" variant="outline" onClick={() => openCreator("answer", {
-                  id: question.id,
-                  title: question.content,
-                  details: question.questionDetails,
-                  authorName: question.authorName,
-                  communityId: question.communityId,
-                  communityName: question.communityName,
-                })}>
-                  Answer
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      <div className="p-4 border-b border-border/40">
-        <button
-          type="button"
-          aria-label="Create a new post"
-          className="w-full flex items-center gap-3.5 bg-muted/20 p-3 rounded-2xl cursor-text hover:bg-muted/30 active:scale-[0.99] transition-all border border-border/40 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          onClick={() => openCreator("post")}
-        >
-          <span className="w-9 h-9 rounded-full bg-muted flex flex-shrink-0 items-center justify-center text-foreground font-semibold text-xs border border-border/40">
-            ME
-          </span>
-          <span className="flex-1 text-muted-foreground text-[14px]">
-            What's on your mind? Share a decision brain...
-          </span>
-          <span
-            aria-hidden="true"
-            className="inline-flex items-center justify-center rounded-full px-4 font-semibold h-7 bg-primary text-primary-foreground hover:bg-primary/90 text-xs shadow-none cursor-pointer"
-          >
-            Post
-          </span>
-        </button>
-        <div className="flex items-center justify-between gap-1 sm:gap-2 mt-2.5 px-1">
-          <Button
-            variant="ghost"
-            className="flex-1 gap-2 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/30 text-xs h-8 active:scale-95"
-            onClick={() => openCreator("question")}
-          >
-            <CircleHelp className="w-3.5 h-3.5" />
-            <span>Ask</span>
-          </Button>
-          <Button
-            variant="ghost"
-            className="flex-1 gap-2 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/30 text-xs h-8 active:scale-95"
-            onClick={() => openCreator("answer")}
-          >
-            <MessageSquare className="w-3.5 h-3.5" />
-            <span>Answer</span>
-          </Button>
-          <Button
-            variant="ghost"
-            className="flex-1 gap-2 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/30 text-xs h-8 active:scale-95"
-            onClick={() => openCreator("post")}
-          >
-            <PenSquare className="w-3.5 h-3.5" />
-            <span>Post</span>
-          </Button>
-        </div>
-      </div>
+      {displayedPosts.length === 0 && <div className="px-2 sm:px-4">{feedExtras}</div>}
 
       <div id="home-posts" tabIndex={-1} className="scroll-mt-[calc(7rem+env(safe-area-inset-top))] flex flex-col gap-4 p-2 sm:p-4 pb-6 focus:outline-none">
         {displayedPosts.length > 0 ? (
           <>
-            {displayedPosts.map(post => {
+            {displayedPosts.map((post, index) => {
               return (
                 // content-visibility:auto lets the browser skip rendering
                 // off-screen posts entirely (paint, layout, the works).
@@ -557,8 +561,8 @@ export function HomeFeed() {
                 // doesn't jump as posts enter/leave the viewport. This is
                 // the "high-performance list" pattern: 100 posts cost the
                 // same as 10 to render — only the visible 10 are painted.
+                <Fragment key={post.id}>
                 <div
-                  key={post.id}
                   className="animate-in fade-in duration-700"
                   style={{
                     contentVisibility: 'auto',
@@ -587,6 +591,8 @@ export function HomeFeed() {
                   />
                   </ViewErrorBoundary>
                 </div>
+                {index === Math.min(1, displayedPosts.length - 1) && feedExtras}
+                </Fragment>
               );
             })}
             <div ref={setObserverRef} className="h-4" />

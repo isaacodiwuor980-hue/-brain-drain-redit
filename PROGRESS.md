@@ -2,6 +2,14 @@
 
 This checklist records verified repository work and remaining acceptance gates. A checked item means the change is present and its stated verification was completed; it does not imply that a separate connected-service or deployment gate has passed.
 
+## Posting friction, reaction picker and layout (1 January 2027)
+
+- [x] Home: posts open near the top; smaller stories row; secondary sections moved below the second post.
+- [x] Circles: list before check-in; creating needs only a name and opens the new Circle; placeholder panels removed; post box tidied.
+- [x] Votes: the four weights pop up above the arrows with original icons. Removing a vote still uses the dialog.
+- [ ] Shared Circles remain gated off: Circle posts are visible only on the author's device. This needs the Circle migrations applied and release approval.
+- [ ] Load speed not materially changed (assets were already compressed, cached and split).
+
 ## Stale-write retry loop, user blocking and asset repair (1 January 2027)
 
 - [x] **Retry loop**: functions raising `40001` are retried by PostgREST without limit (reproduced on a local PostgREST 12.2.3 replica). The vote and onboarding routes now refuse a stale revision before calling the writer, and treat `PT409` as a conflict. Replica check: stale vote returns 409 and is never sent to the database.

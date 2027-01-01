@@ -541,7 +541,7 @@ function CircleView({ circleId }: { circleId: string }) {
                 <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                   <span>{privacy.label}</span>
                   <span aria-hidden="true">·</span>
-                  <span>{community.memberCount.toLocaleString()} members</span>
+                  <span>{community.memberCount.toLocaleString()} {community.memberCount === 1 ? "member" : "members"}</span>
                   {role && (
                     <>
                       <span aria-hidden="true">·</span>
@@ -770,15 +770,7 @@ function CircleView({ circleId }: { circleId: string }) {
                 )}
               </div>
 
-              {!ROOM_LIBRARY_ENABLED ? (
-                <p
-                  className="rounded-[16px] border border-dashed p-4 text-sm text-muted-foreground"
-                  role="status"
-                >
-                  Circle library is paused while access and ownership are verified. Existing entries
-                  remain on this device.
-                </p>
-              ) : (
+              {ROOM_LIBRARY_ENABLED && (
                 <div className="space-y-3">
                   <h2 className="flex items-center gap-2 border-b pb-2 text-sm font-semibold">
                     <BookOpen className="h-4 w-4" /> Library
@@ -891,19 +883,13 @@ function CircleView({ circleId }: { circleId: string }) {
                 </div>
               )}
 
-              <CircleChannelsAndSearchPanel
-                communityId={community.id}
-                sharedCircle={isShared}
-                isMember={Boolean(isMember)}
-              />
-
-              <div className="rounded-[16px] border border-dashed p-4" role="status">
-                <h3 className="text-sm font-semibold">Ask the Circle relay is unavailable</h3>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Questions cannot yet be delivered to members or matched against shared Circle
-                  resources. No simulated route or match will be shown.
-                </p>
-              </div>
+              {isShared && env.features.sharedCircleContent && (
+                <CircleChannelsAndSearchPanel
+                  communityId={community.id}
+                  sharedCircle={isShared}
+                  isMember={Boolean(isMember)}
+                />
+              )}
             </div>
           )}
 
@@ -1071,7 +1057,7 @@ function CircleView({ circleId }: { circleId: string }) {
             <p className="text-sm text-muted-foreground">{privacy.summary}</p>
             <ul className="space-y-1 text-xs text-muted-foreground">
               <li className="flex items-center gap-2">
-                <Users className="h-3 w-3" /> {community.memberCount.toLocaleString()} members
+                <Users className="h-3 w-3" /> {community.memberCount.toLocaleString()} {community.memberCount === 1 ? "member" : "members"}
               </li>
               {community.category && (
                 <li className="flex items-center gap-2">
