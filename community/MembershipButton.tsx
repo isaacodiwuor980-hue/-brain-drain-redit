@@ -49,7 +49,7 @@ export function MembershipButton({
         <Button
           variant="ghost"
           size="sm"
-          className="rounded-full text-muted-foreground hover:text-destructive text-xs px-2"
+          className="rounded-full text-muted-foreground hover:text-destructive text-xs px-4"
           disabled={busy || isLeaving}
           onClick={(e) => {
             stop(e);

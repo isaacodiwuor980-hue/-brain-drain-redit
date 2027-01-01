@@ -20,7 +20,7 @@ describe("Circle steward workspace", () => {
   });
 
   it("keeps shared member administration and the Charter path", () => {
-    expect(source).toContain("Shared Circles are disabled in this build");
+    expect(source).toContain("Shared Circles are not switched on yet");
     expect(source).toContain("Save Charter");
     expect(source).toContain("fetchMembers(communityId)");
   });

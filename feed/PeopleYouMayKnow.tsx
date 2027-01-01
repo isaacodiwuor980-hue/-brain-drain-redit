@@ -14,23 +14,19 @@ export function PeopleYouMayKnow() {
       aria-live="polite"
       className="rounded-xl border border-border/50 bg-background/50 p-4"
     >
-      <div className="flex items-start gap-3">
+      <div className="flex items-center gap-3">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted">
           <Users className="h-5 w-5 text-muted-foreground" />
         </div>
-        <div className="min-w-0 flex-1">
-          <h3 className="text-sm font-semibold">Circle-based people discovery</h3>
-          <p className="mt-1 text-xs text-muted-foreground">
-            People suggestions will appear here when shared Circle membership
-            and visibility checks are available. Legacy topic-overlap matching
-            is disabled.
-          </p>
-        </div>
+        <h3 className="min-w-0 flex-1 text-sm font-semibold">Circle-based people discovery</h3>
         <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
           <ShieldCheck className="h-3.5 w-3.5" />
           Paused
         </span>
       </div>
+      <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+        Suggestions will come from people in your Circles once shared Circle membership is switched on.
+      </p>
     </section>
   );
 }

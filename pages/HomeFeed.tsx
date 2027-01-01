@@ -319,15 +319,12 @@ export function HomeFeed() {
               <p className="text-sm font-medium text-foreground">
                 Browse recent posts and discover Circles.
               </p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Personalized feed ranking is currently unavailable.
-              </p>
             </div>
             <button
               type="button"
               onClick={handleDismissBanner}
               aria-label="Dismiss banner"
-              className="flex-shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted/30 hover:text-foreground transition-colors"
+              className="-mr-1 flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted/30 hover:text-foreground transition-colors"
             >
               <X className="h-4 w-4" />
             </button>
@@ -507,7 +504,7 @@ export function HomeFeed() {
               type="button"
               onClick={handleDismissGuestBanner}
               aria-label="Dismiss sign-in prompt"
-              className="flex-shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors"
+              className="-mr-1 flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors"
             >
               <X className="h-4 w-4" />
             </button>

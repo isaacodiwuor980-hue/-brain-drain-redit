@@ -853,9 +853,9 @@ export function SettingsPage() {
                 </CardContent>
               </Card>
             ) : (
-              <p className="text-sm text-muted-foreground italic px-1 py-2 leading-relaxed">
+              <p className="text-sm text-muted-foreground px-1 py-2 leading-relaxed">
                 Manage browser activity and view the limitations of other privacy preferences.{" "}
-                <span className="not-italic font-medium text-foreground/70">Tap to expand.</span>
+                <span className="font-medium text-foreground/70">Tap to expand.</span>
               </p>
             )}
           </section>
@@ -919,9 +919,9 @@ export function SettingsPage() {
                 <DiagnosticsCard ownerId={user?.uid ?? user?.id ?? null} />
               </div>
             ) : (
-              <p className="text-sm text-muted-foreground italic px-1 py-2 leading-relaxed">
+              <p className="text-sm text-muted-foreground px-1 py-2 leading-relaxed">
                 Export account-owned local data, refresh local stores, or inspect storage diagnostics.{" "}
-                <span className="not-italic font-medium text-foreground/70">Tap to expand.</span>
+                <span className="font-medium text-foreground/70">Tap to expand.</span>
               </p>
             )}
           </section>
@@ -999,9 +999,9 @@ export function SettingsPage() {
                 </CardContent>
               </Card>
             ) : (
-              <p className="text-sm text-muted-foreground italic px-1 py-2 leading-relaxed">
+              <p className="text-sm text-muted-foreground px-1 py-2 leading-relaxed">
                 Inspect read-only build identity, transport mode, and release-gate status.{" "}
-                <span className="not-italic font-medium text-foreground/70">Tap to expand.</span>
+                <span className="font-medium text-foreground/70">Tap to expand.</span>
               </p>
             )}
           </section>

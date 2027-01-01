@@ -643,13 +643,13 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                 : (community?.name ?? communityName).trim().slice(0, 1).toUpperCase()}
             </span>
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <SheetTitle className="truncate text-base">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <SheetTitle className="text-base leading-snug">
                   {community?.name ?? communityName}
                 </SheetTitle>
                 {role && (
                   <span
-                    className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${rolePresentation(role).chipClass}`}
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${rolePresentation(role).chipClass}`}
                   >
                     {rolePresentation(role).label}
                   </span>
@@ -671,12 +671,12 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
           onValueChange={(value) => setActiveTabState(value as CircleAdminTabId)}
           className="flex-1 flex flex-col md:flex-row overflow-hidden"
         >
-          <TabsList className="h-auto md:w-56 shrink-0 flex flex-row md:flex-col justify-start items-stretch bg-transparent border-b md:border-b-0 md:border-r rounded-none px-3 py-2 gap-1 overflow-x-auto scrollbar-hide md:overflow-y-auto">
+          <TabsList className="h-auto md:w-56 shrink-0 flex flex-row flex-wrap md:flex-nowrap md:flex-col justify-start items-stretch bg-transparent border-b md:border-b-0 md:border-r rounded-none px-3 py-2 gap-1.5 md:overflow-y-auto">
             {tabs.map((tab) => (
               <TabsTrigger
                 key={tab.id}
                 value={tab.id}
-                className="h-10 shrink-0 justify-start gap-2 whitespace-nowrap rounded-full px-3.5 data-[state=active]:bg-primary/10 data-[state=active]:text-primary"
+                className="h-9 justify-start gap-1.5 whitespace-nowrap rounded-full border border-border/50 px-3 text-xs md:h-10 md:border-0 md:text-sm data-[state=active]:bg-primary/10 data-[state=active]:text-primary"
               >
                 {TAB_ICONS[tab.id]}
                 {tab.label}
@@ -1176,7 +1176,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                       emptyMessage={
                         isShared
                           ? "Nobody has joined this Circle yet."
-                          : "Member names can't be listed on this device. Shared Circles are disabled in this build."
+                          : "Member names can't be listed on this device. Shared Circles are not switched on yet."
                       }
                     />
 
@@ -1254,7 +1254,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                       </p>
                       {!isShared && (
                         <p className="text-[11px] text-muted-foreground/70">
-                          Shared Circles are disabled in this build. These controls activate only
+                          Shared Circles are not switched on yet. These controls activate only
                           after the server feature gate is enabled.
                         </p>
                       )}
@@ -1298,7 +1298,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                       </div>
                       {!isShared && (
                         <p className="text-[11px] text-muted-foreground">
-                          Shared Circles are disabled in this build, so the member directory cannot
+                          Shared Circles are not switched on yet, so the member directory cannot
                           be read. Counters that would need it are shown as unavailable rather than
                           as numbers.
                         </p>

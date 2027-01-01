@@ -438,7 +438,7 @@ export function AppShell({ children }: AppShellProps) {
           <Link
             href="/"
             onClick={(e) => handleLinkClick("/", e)}
-            className="flex items-center gap-2 font-bold text-foreground"
+            className="flex min-h-10 items-center gap-2 font-bold text-foreground"
             aria-label="MindSpool home"
           >
             <Brain className="h-5 w-5 text-primary" aria-hidden />

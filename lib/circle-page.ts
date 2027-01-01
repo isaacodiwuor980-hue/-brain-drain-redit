@@ -107,7 +107,7 @@ export const CIRCLE_PAGE_UNAVAILABLE: readonly UnavailableFeature[] = [
   {
     label: "Activity log",
     reason:
-      "Circle activity is not recorded on the server yet, so an honest log cannot be reconstructed.",
+      "Circle activity is not recorded yet.",
   },
 ];
 

@@ -33,7 +33,7 @@ describe("home feed discovery placement", () => {
     const card = readFileSync(new URL("../feed/PeopleYouMayKnow.tsx", import.meta.url), "utf8");
     const hooks = readFileSync(new URL("../hooks/use-discover.ts", import.meta.url), "utf8");
     expect(card).toContain("Circle-based people discovery");
-    expect(card).toContain("Legacy topic-overlap matching");
+    expect(card).toContain("people in your Circles");
     expect(card).not.toContain("useDiscoverByTopics");
     expect(card).not.toContain("shared topic");
     expect(hooks).not.toContain("useDiscoverByTopics");

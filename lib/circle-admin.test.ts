@@ -118,7 +118,7 @@ describe("Circle admin tabs", () => {
   it("says the member directory is unreachable locally rather than inventing people", () => {
     const steward = circleAdminTabs({ role: "steward", isShared: false });
     expect(steward.find((tab) => tab.id === "members")?.lockedReason).toContain(
-      "Shared Circles are disabled in this build",
+      "Shared Circles are not switched on yet",
     );
     // Admin tools stay open: counts render as unavailable instead of numbers.
     expect(steward.find((tab) => tab.id === "dashboard")?.lockedReason).toBeUndefined();

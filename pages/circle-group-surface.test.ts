@@ -38,7 +38,7 @@ describe("Circles list surface", () => {
 
   it("shows privacy and member count on the Circle card", () => {
     expect(source).toContain('? "Approval required"');
-    expect(source).toContain("{community.memberCount.toLocaleString()} members");
+    expect(source).toContain('{community.memberCount.toLocaleString()} {community.memberCount === 1 ? "member" : "members"}');
     expect(source).toContain("community.coverImage ?? community.image");
   });
 });

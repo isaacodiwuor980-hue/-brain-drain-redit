@@ -135,7 +135,7 @@ export function CircleOverflowMenu({
 
           <UnavailableRow
             label="Manage your content"
-            reason="Editing or removing your Circle posts needs server-side moderation operations, which are gate-frozen in this build."
+            reason="Editing or removing Circle posts is not available yet."
           />
           <UnavailableRow
             label="Unfollow or pause"

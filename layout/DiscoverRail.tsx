@@ -74,8 +74,7 @@ export function DiscoverRail({ onNavigate }: DiscoverRailProps) {
           <div className="space-y-1">
             <h3 className="text-sm font-bold text-foreground tracking-tight">Find people</h3>
             <p className="text-xs leading-relaxed text-muted-foreground">
-              Search public profiles that opted into discovery. Following stays paused until its
-              release gates open.
+              Search public profiles that opted into discovery. Following is not available yet.
             </p>
           </div>
           <Button

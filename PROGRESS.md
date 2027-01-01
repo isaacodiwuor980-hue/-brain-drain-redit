@@ -751,3 +751,10 @@ This section supersedes earlier dated status statements below where branch, data
 - [x] "Joined" was a button that did nothing; it is now a status label.
 - [x] Local: 609 test files / 3187 tests pass (before a final ref-handling fix in `StoriesBar`, after which the 63 feed and regression files passed again); type-check clean; audit 0; lint has no errors. Chromium E2E 11 of 14 pass; the 3 failures are sandbox limits (Google Fonts blocked, mutual-match 503). CI is the reference.
 - [ ] Signed-in screens not reviewed. Posts inside Circles are still visible only on the author's device.
+
+## 2 January 2027 — second screen-by-screen pass
+
+- [x] Scripted audit of every route, Circle tab and Circle settings panel at 360px: small tap targets, cut text and covered controls fixed. Remaining flags are tab strips that swipe sideways by design.
+- [x] Scripted click test of buttons and internal links on the main pages (guest): none dead, none led to a 404, no page errors. Pop-up contents and signed-in screens are not covered.
+- [x] Circle cards no longer repeat member count and joined state; Circle settings sections are all visible on phones; build jargon replaced with plain wording.
+- [x] Local: 609 test files / 3187 tests pass; lint 0 errors.

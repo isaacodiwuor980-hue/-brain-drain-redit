@@ -306,7 +306,7 @@ export function SearchPage() {
               </h2>
               <p className="mt-1 text-sm text-muted-foreground">
                 Type at least 3 characters to search public profiles that opted into discovery.
-                Following stays paused until its release gates open.
+                Following is not available yet.
               </p>
             </div>
           )}
@@ -757,7 +757,7 @@ export function SearchPage() {
                               variant="outline"
                               className="h-8 text-xs rounded-full border-border/60 ml-2"
                               disabled
-                              title="Following is paused until its release gates open"
+                              title="Following is not available yet"
                             >
                               Follow paused
                             </Button>

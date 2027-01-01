@@ -8,7 +8,6 @@ import { userIdOr } from "@/lib/user-data";
 import { safeStorage } from "@/lib/safe-storage";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -275,7 +274,7 @@ export function CommunityPage() {
               </div>
             )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             {filtered.map((community) => {
               const count = checkins.filter((c) => c.circleId === community.id).length;
               const latest = checkins
@@ -301,12 +300,9 @@ export function CommunityPage() {
                     aria-hidden="true"
                   >
                     {community.active && (
-                      <Badge
-                        variant="secondary"
-                        className="absolute right-2 top-2 flex items-center gap-1 bg-green-500/10 text-green-500 hover:bg-green-500/20"
-                      >
+                      <span className="absolute right-2 top-2 flex items-center gap-1 rounded-full bg-background/80 px-2 py-0.5 text-xs font-medium text-green-500">
                         <Activity className="w-3 h-3" /> Active
-                      </Badge>
+                      </span>
                     )}
                     <div className="absolute -bottom-5 left-4 flex h-12 w-12 items-center justify-center rounded-full border-4 border-card bg-card text-primary shadow-sm">
                       {getIcon(community.icon)}
@@ -334,21 +330,18 @@ export function CommunityPage() {
                             : "Public Circle"}
                       </span>
                       <span aria-hidden="true">·</span>
-                      <span>{community.memberCount.toLocaleString()} members</span>
-                      {community.joinStatus === "member" && (
-                        <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600">
-                          Joined
-                        </span>
-                      )}
+                      <span>{community.memberCount.toLocaleString()} {community.memberCount === 1 ? "member" : "members"}</span>
                       {community.joinStatus === "pending" && (
                         <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-600">
                           Pending
                         </span>
                       )}
                     </div>
-                    <CardDescription className="line-clamp-2">
-                      {community.charter?.mission || community.description}
-                    </CardDescription>
+                    {(community.charter?.mission || community.description) !== community.name && (
+                      <CardDescription className="line-clamp-2">
+                        {community.charter?.mission || community.description}
+                      </CardDescription>
+                    )}
                     {community.tags && community.tags.length > 0 && (
                       <div className="flex flex-wrap gap-1 mt-2">
                         {community.tags.slice(0, 4).map((tag) => (
@@ -430,19 +423,10 @@ export function CommunityPage() {
                       }
                     />
                     </div>
-                    <div className="flex items-center text-sm text-muted-foreground font-medium mt-3">
-                      <Users className="w-4 h-4 mr-2" />
-                      {community.memberCount.toLocaleString()} members
-                      {community.privacy && community.privacy !== "public" && (
-                        <span className="ml-2 text-[10px] uppercase font-bold px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-600">
-                          {community.privacy === "restricted" ? "Approval required" : "Invite-only"}
-                        </span>
-                      )}
-                    </div>
                     <div className="flex items-center justify-between text-xs text-muted-foreground border-t mt-4 pt-4 border-t-border bg-muted/20 -mx-6 px-6 -mb-4 pb-4">
                       <div className="flex items-center">
                         <MessageCircle className="w-3 h-3 mr-1" />
-                        {count} contributions
+                        {count} {count === 1 ? "contribution" : "contributions"}
                       </div>
                       {latest && (
                         <div>Active {new Date(latest.createdAt).toLocaleDateString()}</div>
@@ -455,7 +439,7 @@ export function CommunityPage() {
           </div>
 
           {/* B: Joined circles quick-access section */}
-          {communities.some((c) => c.joinStatus === "member") && (
+          {communities.filter((c) => c.joinStatus === "member").length > 3 && (
             <div className="mt-8">
               <h3 className="text-lg font-bold mb-3">Your Circles</h3>
               {/* One pill per Circle: the name opens it, a separate labelled
@@ -478,7 +462,7 @@ export function CommunityPage() {
                       <button
                         type="button"
                         aria-label={`Leave ${c.name}`}
-                        className="rounded-full p-1 text-muted-foreground hover:text-destructive"
+                        className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:text-destructive"
                         onClick={() => handleLeaveCircle(c)}
                       >
                         <X className="h-3 w-3" />

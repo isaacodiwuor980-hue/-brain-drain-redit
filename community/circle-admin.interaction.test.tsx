@@ -344,7 +344,7 @@ describe("Circle admin tabs", () => {
     expect(text).toContain("Join requests");
     expect(text).toContain("1"); // one pending request
     expect(text).toContain("Reported content");
-    expect(text).toContain("would be invented");
+    expect(text).toContain("Spam detection is not available yet");
   });
 
   it("lets curators review requests but does not grant member moderation", async () => {

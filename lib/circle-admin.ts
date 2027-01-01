@@ -192,7 +192,7 @@ export function circleAdminTabs({
       description: "Everyone in this Circle, labelled with their role.",
       lockedReason: isShared
         ? undefined
-        : "Member names can't be listed on this device. Shared Circles are disabled in this build.",
+        : "Member names can't be listed on this device. Shared Circles are not switched on yet.",
     });
     tabs.push({
       id: "settings",
@@ -214,7 +214,7 @@ export function circleAdminTabs({
       description: "Everyone in this Circle, labelled with their role.",
       lockedReason: isShared
         ? undefined
-        : "Member names can't be listed on this device. Shared Circles are disabled in this build.",
+        : "Member names can't be listed on this device. Shared Circles are not switched on yet.",
     });
   }
 
@@ -415,15 +415,15 @@ export function dashboardCounts(members: readonly SharedCircleMember[]): CircleD
 export const UNAVAILABLE_ADMIN_COUNTERS: Array<{ label: string; reason: string }> = [
   {
     label: "Reported content",
-    reason: "Post reporting is gate-frozen, so no reports exist to count.",
+    reason: "Reporting is not available for Circle posts yet.",
   },
   {
     label: "Moderation alerts",
-    reason: "There is no moderation service to raise alerts yet.",
+    reason: "Moderation alerts are not available yet.",
   },
   {
     label: "Potential spam",
-    reason: "Spam detection is not implemented, so this number would be invented.",
+    reason: "Spam detection is not available yet.",
   },
   {
     label: "Scheduled posts",

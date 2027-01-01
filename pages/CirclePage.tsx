@@ -492,7 +492,7 @@ function CircleView({ circleId }: { circleId: string }) {
       <div className="flex items-center justify-between px-6 pt-6 md:px-10">
         <Link
           href="/community"
-          className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
+          className="inline-flex min-h-10 items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="h-4 w-4" /> All Circles
         </Link>
