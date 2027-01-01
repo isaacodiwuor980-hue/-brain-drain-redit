@@ -4,6 +4,7 @@ import { config } from "../lib/config";
 import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { SupabaseError, supabase } from "../lib/supabase";
 import { parseSupabaseErrorBody } from "../lib/http-errors";
+import { serializeByKey } from "../lib/serialize-by-key";
 import { requireAuth } from "../middleware/auth";
 import { requireMappedIdentity } from "../middleware/identity-map";
 import { requireServerFeature } from "../middleware/server-feature-flag";
@@ -37,6 +38,10 @@ interface VoteState {
 
 function unavailable(res: Response) {
   res.status(503).json({ error: "Vote service temporarily unavailable", code: "VOTE_SERVICE_UNAVAILABLE" });
+}
+
+function revisionConflict(res: Response) {
+  res.status(409).json({ error: "Vote state changed. Refresh and retry.", code: "VOTE_REVISION_CONFLICT" });
 }
 
 function featureGate(_req: Request, res: Response, next: NextFunction) {
@@ -145,7 +150,7 @@ function databaseFailure(res: Response, error: unknown) {
     // The raw upstream body must never be returned to the caller.
     const { code, message } = parseSupabaseErrorBody(error);
     if (code === "40001") {
-      res.status(409).json({ error: "Vote state changed. Refresh and retry.", code: "VOTE_REVISION_CONFLICT" });
+      revisionConflict(res);
       return;
     }
     if (code === "23514") {
@@ -224,21 +229,50 @@ async function writeOwnVote(req: Request, res: Response) {
         return;
       }
     }
-    const result = await supabase.rpc<unknown>("set_weighted_reaction_two_step", {
-      p_user_id: req.mappedUserId,
-      p_target_type: targetType,
-      p_target_id: parsedId.data,
-      p_desired_direction: input.direction,
-      p_desired_tier: input.tier,
-      p_expected_revision: input.expectedRevision,
-      p_operation_id: input.operationId,
+    // PostgREST retries the database's 40001 conflict without limit, so a stale
+    // revision must be refused here and never sent to the writer.
+    await serializeByKey(`vote:${req.mappedUserId}:${targetType}:${parsedId.data}`, async () => {
+      const current = parseVoteState(await supabase.rpc<unknown>("get_weighted_reaction_state", {
+        p_user_id: req.mappedUserId,
+        p_target_type: targetType,
+        p_target_id: parsedId.data,
+      }), targetType, parsedId.data);
+      if (!current) {
+        unavailable(res);
+        return;
+      }
+      if (current.revision !== input.expectedRevision) {
+        // A retry after a lost response: the requested position is already saved.
+        if (
+          current.status === "ready" &&
+          (current.reaction?.direction ?? null) === input.direction &&
+          (current.reaction?.tier ?? null) === input.tier
+        ) {
+          res.json({
+            targetType, targetId: parsedId.data, revision: current.revision,
+            direction: input.direction, tier: input.tier, replayed: true,
+          });
+          return;
+        }
+        revisionConflict(res);
+        return;
+      }
+      const result = await supabase.rpc<unknown>("set_weighted_reaction_two_step", {
+        p_user_id: req.mappedUserId,
+        p_target_type: targetType,
+        p_target_id: parsedId.data,
+        p_desired_direction: input.direction,
+        p_desired_tier: input.tier,
+        p_expected_revision: input.expectedRevision,
+        p_operation_id: input.operationId,
+      });
+      const operation = parseOperationResult(result, targetType, parsedId.data);
+      if (!operation) {
+        unavailable(res);
+        return;
+      }
+      res.json(operation);
     });
-    const operation = parseOperationResult(result, targetType, parsedId.data);
-    if (!operation) {
-      unavailable(res);
-      return;
-    }
-    res.json(operation);
   } catch (error) {
     databaseFailure(res, error);
   }
