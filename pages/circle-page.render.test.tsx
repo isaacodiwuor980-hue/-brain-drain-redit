@@ -136,12 +136,12 @@ describe("Circle page", () => {
     expect(text).toContain("You are a contributor");
   });
 
-  it("shows the five reference tabs and starts on Discussion", () => {
+  it("shows only the tabs that work here and starts on Discussion", () => {
     render();
     const tabs = Array.from(document.querySelectorAll('[role="tab"]')).map((tab) =>
       tab.textContent?.replace("not available", "").trim(),
     );
-    expect(tabs).toEqual(["Discussion", "Events", "People", "About", "Files"]);
+    expect(tabs).toEqual(["Discussion", "People", "About"]);
     expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain(
       "Discussion",
     );
@@ -159,14 +159,6 @@ describe("Circle page", () => {
     expect(document.querySelector('select[aria-label^="Role for"]')).toBeNull();
   });
 
-  it("states the Files gap instead of showing an empty library", () => {
-    render();
-    clickTab("Files");
-    const text = document.body.textContent ?? "";
-    expect(text).toContain("Files are not available");
-    expect(text).toContain("no file store");
-  });
-
   it("shows About rows from stored values only", () => {
     render();
     clickTab("About");
@@ -174,8 +166,8 @@ describe("Circle page", () => {
     expect(text).toContain("About this Circle");
     expect(text).toContain("Privacy");
     expect(text).toContain("Health");
-    expect(text).toContain("Not connected yet");
-    expect(text).toContain("Activity log");
+    expect(text).toContain("Circle rules");
+    expect(text).not.toContain("Not connected yet");
   });
 
   it("exposes the tab strip as a WAI-ARIA tablist with a matching tabpanel", () => {
@@ -199,9 +191,9 @@ describe("Circle page", () => {
       discussion.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
     });
     expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain(
-      "Events",
+      "People",
     );
-    expect(document.activeElement?.id).toBe("circle-tab-events");
+    expect(document.activeElement?.id).toBe("circle-tab-people");
   });
 
   it("resets per-Circle state when the reader moves to another Circle", () => {

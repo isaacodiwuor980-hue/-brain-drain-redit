@@ -8,7 +8,7 @@ import type { SharedCircleBan, SharedCircleModerationEvent } from "@/lib/api/com
 /**
  * Interaction coverage for the Circle admin tabs: the tab switch works with the
  * real Radix Tabs, the tag editor enforces the curated 2-tag cap and saves
- * through the hook, and the badges panel never claims admin authority.
+ * through the hook, and a rule plus a check stops a matching post.
  */
 
 const {
@@ -157,6 +157,7 @@ vi.mock("@/hooks/use-communities", () => ({
 }));
 
 import { CircleRootAdmin } from "./CircleRootAdmin";
+import { moderateCirclePost } from "@/lib/circle-automod";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -231,13 +232,31 @@ function buttonByText(text: string): HTMLButtonElement {
 }
 
 describe("Circle admin tabs", () => {
-  it("switches panels and states that badges are not admin-assignable", async () => {
+  it("asks for a rule before offering an automatic check", async () => {
     await mount();
-    clickTab("Badges");
-    expect(document.body.textContent).toContain(
-      "Badges come from MindSpool, not from Circle admins",
-    );
-    expect(document.body.textContent).toContain("cannot mint, grant or revoke them here");
+    clickTab("Auto-moderator");
+    expect(document.body.textContent).toContain("Write a rule first");
+    act(() => buttonByText("Write a rule").click());
+    expect(document.querySelector('input[aria-label="Rule title"]')).not.toBeNull();
+  });
+
+  it("blocks a post with a link once a rule and check exist", async () => {
+    localStorage.clear();
+    await mount();
+    clickTab("Rules");
+    const type = (selector: string, value: string) => {
+      const input = document.querySelector<HTMLInputElement>(selector)!;
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    };
+    type('input[aria-label="Rule title"]', "No adverts");
+    act(() => buttonByText("Add rule").click());
+    clickTab("Auto-moderator");
+    act(() => buttonByText("Add check").click());
+    expect(document.body.textContent).toContain("If the post has a link, then do not post it.");
+    expect(moderateCirclePost({ circleId: "circle-1", userId: "u", text: "see www.example.com" }).message).toContain("Rule: No adverts.");
   });
 
   it("enforces the curated 2-tag cap in the tag editor", async () => {
@@ -303,7 +322,8 @@ describe("Circle admin tabs", () => {
     );
   });
 
-  it("locks settings for a curator but keeps Admin tools usable", async () => {
+  it("locks settings for a curator but keeps the auto-moderator usable", async () => {
+    localStorage.clear();
     state.communities = [{ ...community, role: "curator" }];
     state.shared = false;
     await mount();
@@ -311,9 +331,8 @@ describe("Circle admin tabs", () => {
     expect(document.body.textContent).toContain(
       "Only the Circle steward can change these settings",
     );
-    clickTab("Admin tools");
-    expect(document.body.textContent).toContain("To review");
-    expect(document.body.textContent).toContain("Needs the shared Circle service");
+    clickTab("Auto-moderator");
+    expect(document.body.textContent).toContain("Write a rule first");
   });
 
   it("labels members by role and excludes pending requests from the member list", async () => {

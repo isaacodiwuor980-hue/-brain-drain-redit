@@ -5,7 +5,7 @@ import type { Post } from "@/lib/types";
 import { useToast } from "@/hooks/use-toast";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { CheckCheck, MessageCircle, Heart, Zap, AtSign, BellOff } from "lucide-react";
+import { CheckCheck, MessageCircle, Heart, Zap, AtSign, BellOff, ShieldAlert } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useLocation } from "wouter";
 import { useAppNavigation } from "@/components/layout/navigation-context";
@@ -34,6 +34,7 @@ export function NotificationsPage() {
       case "reaction": return <Heart className="w-4 h-4 text-red-500" />;
       case "brain_run": return <Zap className="w-4 h-4 text-yellow-500" />;
       case "mention": return <AtSign className="w-4 h-4 text-green-500" />;
+      case "moderation": return <ShieldAlert className="w-4 h-4 text-amber-500" />;
       default: return <MessageCircle className="w-4 h-4" />;
     }
   };
@@ -55,6 +56,9 @@ export function NotificationsPage() {
       }
 
       if (!notif.read) await markAsRead(notif.id);
+
+      // A rule notice is the whole message; there is nowhere else to go.
+      if (notif.type === "moderation") return;
 
       if (notif.postId) {
         setLocation(`/?postId=${encodeURIComponent(notif.postId)}`);

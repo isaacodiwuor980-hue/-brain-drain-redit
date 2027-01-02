@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useLocation } from "wouter";
+import { ANYWHERE, CIRCLE_LANGUAGES, countryNames } from "@/lib/places";
 import { pickImageFile, shrinkImage } from "@/lib/shrink-image";
 import {
   Dialog,
@@ -376,20 +377,22 @@ export function CreateCircleDialog() {
                 </p>
               </div>
               <div className="space-y-2">
-                <Label>Language</Label>
-                <Input
-                  value={language}
-                  onChange={(e) => setLanguage(e.target.value)}
-                  placeholder="English"
-                />
+                <Label htmlFor="circle-language">Language</Label>
+                <select id="circle-language" value={language} onChange={(e) => setLanguage(e.target.value)} className="flex h-11 w-full rounded-xl border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  {CIRCLE_LANGUAGES.map((name) => (
+                    <option key={name} value={name}>{name}</option>
+                  ))}
+                </select>
               </div>
               <div className="space-y-2">
-                <Label>Location (optional)</Label>
-                <Input
-                  value={location}
-                  onChange={(e) => setLocation(e.target.value)}
-                  placeholder="Global or City"
-                />
+                <Label htmlFor="circle-location">Location (optional)</Label>
+                <select id="circle-location" value={location} onChange={(e) => setLocation(e.target.value)} className="flex h-11 w-full rounded-xl border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  <option value="">Not set</option>
+                  <option value={ANYWHERE}>{ANYWHERE}</option>
+                  {countryNames().map((name) => (
+                    <option key={name} value={name}>{name}</option>
+                  ))}
+                </select>
               </div>
             </div>
           <div className="space-y-4">

@@ -222,6 +222,7 @@ export function rankNotificationsByRelevance(notifications: AppNotification[], e
     reply: 12,
     brain_run: 10,
     reaction: 7,
+    moderation: 16,
   };
 
   const scoreNotification = (notification: AppNotification) => {

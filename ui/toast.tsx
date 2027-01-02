@@ -18,7 +18,7 @@ const ToastViewport = React.forwardRef<
       // the header/nav at the top) and bottom-right on desktop. Max 2
       // visible (enforced by use-toast's TOAST_LIMIT). Safe-area padding
       // keeps toasts above the iOS home indicator.
-      "fixed bottom-0 z-[100] flex max-h-screen w-full flex-col-reverse p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:bottom-0 sm:right-0 sm:left-auto sm:w-auto md:max-w-[380px]",
+      "pointer-events-none fixed inset-x-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-[100] flex max-h-screen w-full flex-col-reverse gap-2 px-3 md:inset-x-auto md:bottom-4 md:left-4 md:w-[380px] md:px-0",
       className
     )}
     {...props}
@@ -30,11 +30,11 @@ const toastVariants = cva(
   // FB-style: slides up from the bottom (matches the bottom-anchored
   // viewport), compact padding, subtle border. data-[swipe=end] slides out
   // to the right on swipe (mobile gesture, same as FB).
-  "group pointer-events-auto relative flex w-full items-center justify-between space-x-3 overflow-hidden rounded-xl border border-border/60 bg-background/95 backdrop-blur-md p-3.5 pr-6 shadow-lg transition-all data-[swipe=cancel]:translate-x-0 data-[swipe=end]:translate-x-[var(--radix-toast-swipe-end-x)] data-[swipe=move]:translate-x-[var(--radix-toast-swipe-move-x)] data-[swipe=move]:transition-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[swipe=end]:animate-out data-[state=closed]:fade-out-80 data-[state=closed]:slide-out-to-right-full data-[state=open]:slide-in-from-bottom-full",
+  "group pointer-events-auto relative flex w-full items-center justify-start gap-3 overflow-hidden rounded-2xl border p-3 pr-12 shadow-2xl transition-all data-[swipe=cancel]:translate-x-0 data-[swipe=end]:translate-x-[var(--radix-toast-swipe-end-x)] data-[swipe=move]:translate-x-[var(--radix-toast-swipe-move-x)] data-[swipe=move]:transition-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[swipe=end]:animate-out data-[state=closed]:fade-out-80 data-[state=closed]:slide-out-to-right-full data-[state=open]:slide-in-from-bottom-full",
   {
     variants: {
       variant: {
-        default: "bg-background/95 text-foreground",
+        default: "border-white/10 bg-neutral-900 text-white",
         destructive:
           "destructive group border-destructive bg-destructive/95 text-destructive-foreground",
       },
@@ -82,7 +82,7 @@ const ToastClose = React.forwardRef<
   <ToastPrimitives.Close
     ref={ref}
     className={cn(
-      "absolute right-2 top-2 rounded-md p-1 text-foreground/50 opacity-0 transition-opacity hover:text-foreground focus:opacity-100 focus:outline-none focus:ring-2 group-hover:opacity-100 group-[.destructive]:text-red-300 group-[.destructive]:hover:text-red-50 group-[.destructive]:focus:ring-red-400 group-[.destructive]:focus:ring-offset-red-600",
+      "absolute right-1.5 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full opacity-70 hover:opacity-100 focus:outline-none focus-visible:ring-2 group-[.destructive]:text-red-300 group-[.destructive]:hover:text-red-50 group-[.destructive]:focus:ring-red-400 group-[.destructive]:focus:ring-offset-red-600",
       className
     )}
     toast-close=""

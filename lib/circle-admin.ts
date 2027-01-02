@@ -54,7 +54,7 @@ export const CURATED_CIRCLE_TAGS = [
 ] as const;
 
 export type CircleAdminTabId =
-  "info" | "dashboard" | "members" | "settings" | "tags" | "governance" | "badges" | "features";
+  "info" | "dashboard" | "members" | "settings" | "tags" | "governance" | "rules" | "automod";
 
 export interface CircleAdminTab {
   id: CircleAdminTabId;
@@ -178,22 +178,31 @@ export function circleAdminTabs({
     },
   ];
 
+  tabs.push({
+    id: "rules",
+    label: "Rules",
+    description: "What members agree to. Automatic checks point to these.",
+  });
+
   if (manager) {
-    // The reference group layout puts Admin tools above the member list: it is
-    // the page a steward opens first.
     tabs.push({
-      id: "dashboard",
-      label: "Admin tools",
-      description: "What needs a decision, and the tools to act on it.",
+      id: "automod",
+      label: "Auto-moderator",
+      description: "If something happens, then do this. Checked before a post is saved.",
     });
-    tabs.push({
-      id: "members",
-      label: "Members",
-      description: "Everyone in this Circle, labelled with their role.",
-      lockedReason: isShared
-        ? undefined
-        : "Member names can't be listed on this device. Shared Circles are not switched on yet.",
-    });
+    // Reviewing requests and managing members need the shared Circle service.
+    if (isShared) {
+      tabs.push({
+        id: "dashboard",
+        label: "Admin tools",
+        description: "What needs a decision, and the tools to act on it.",
+      });
+      tabs.push({
+        id: "members",
+        label: "Members",
+        description: "Everyone in this Circle, labelled with their role.",
+      });
+    }
     tabs.push({
       id: "settings",
       label: "Circle settings",
@@ -206,15 +215,11 @@ export function circleAdminTabs({
       description: `Up to ${MAX_CIRCLE_TAGS} curated tags so members can find this Circle.`,
       lockedReason: canEditSettings ? undefined : "Only the Circle steward can change tags. Owner and Co-Owner access is granted through the separate administration hierarchy.",
     });
-  } else if (role) {
-    // Members see the People tab in the reference layout, read-only.
+  } else if (role && isShared) {
     tabs.push({
       id: "members",
       label: "Members",
       description: "Everyone in this Circle, labelled with their role.",
-      lockedReason: isShared
-        ? undefined
-        : "Member names can't be listed on this device. Shared Circles are not switched on yet.",
     });
   }
 
@@ -226,16 +231,6 @@ export function circleAdminTabs({
     });
   }
 
-  tabs.push({
-    id: "badges",
-    label: "Badges",
-    description: "Badges are awarded by MindSpool, not assigned by admins.",
-  });
-  tabs.push({
-    id: "features",
-    label: "Add features",
-    description: "Tools this Circle could have — none of them are live yet.",
-  });
   return tabs;
 }
 

@@ -28,8 +28,9 @@ describe("Circle steward workspace", () => {
   it("derives tabs from one gating function instead of ad-hoc role checks", () => {
     expect(source).toContain("circleAdminTabs(");
     expect(source).not.toContain("General Settings");
-    // Badges must never look admin-assignable.
-    expect(source).toContain("mint, grant or revoke them here");
+    // Placeholder panels were removed; rules and the auto-moderator are real.
+    expect(source).not.toContain('activeTab === "features"');
+    expect(source).toContain("<CircleAutoModerator");
   });
 
   it("routes shared Circle writes through the gated settings endpoint", () => {

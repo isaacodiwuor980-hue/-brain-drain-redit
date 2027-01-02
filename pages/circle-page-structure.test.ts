@@ -26,7 +26,7 @@ describe("Circle page structure", () => {
   });
 
   it("derives its tab strip from the shared tab list", () => {
-    expect(page).toContain("CIRCLE_PAGE_TABS.map");
+    expect(page).toContain("CIRCLE_PAGE_TABS.filter");
     expect(page).toContain('role="tab"');
     expect(page).toContain("aria-selected={selected}");
     expect(page).toContain("not available");
@@ -41,10 +41,9 @@ describe("Circle page structure", () => {
     expect(page).toContain('canChangeRoles={role === "steward"}');
   });
 
-  it("says why files, events, photos and the activity log are missing", () => {
-    expect(page).toContain("CIRCLE_PAGE_UNAVAILABLE.map");
-    expect(page).toContain("circleFilesUnavailable()");
-    expect(page).toContain("Not available");
+  it("shows Events and Files only for shared Circles", () => {
+    expect(page).toContain('isShared || (tab.id !== "files" && tab.id !== "events")');
+    expect(page).not.toContain("Not connected yet");
   });
 
   it("keeps the member and participation actions on the real hooks", () => {

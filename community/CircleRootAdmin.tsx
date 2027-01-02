@@ -14,16 +14,16 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  Award,
+  BookText,
   Check,
   ClipboardCheck,
   Info,
-  LayoutGrid,
   Settings,
   Shield,
   ShieldCheck,
   Tag,
   UsersRound,
+  Zap,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { env } from "@/lib/env";
@@ -35,10 +35,8 @@ import type {
   SharedCircleInvitation,
 } from "@/lib/api/communities";
 import { CircleMemberList } from "./CircleMemberList";
-import {
-  CircleAdminParityControls,
-  CircleBadgeEvidenceSection,
-} from "./CircleParityPanels";
+import { CircleAdminParityControls } from "./CircleParityPanels";
+import { CircleAutoModerator, CircleRulesEditor, CircleRulesList } from "./CircleRulesEditor";
 import {
   CURATED_CIRCLE_TAGS,
   UNAVAILABLE_ADMIN_COUNTERS,
@@ -66,9 +64,9 @@ const TAB_ICONS: Record<CircleAdminTabId, ReactNode> = {
   members: <UsersRound className="w-4 h-4" />,
   settings: <Settings className="w-4 h-4" />,
   tags: <Tag className="w-4 h-4" />,
-  badges: <Award className="w-4 h-4" />,
+  rules: <BookText className="w-4 h-4" />,
   governance: <ShieldCheck className="w-4 h-4" />,
-  features: <LayoutGrid className="w-4 h-4" />,
+  automod: <Zap className="w-4 h-4" />,
 };
 
 /**
@@ -748,32 +746,10 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
 
                     <div className="rounded-[16px] border divide-y">
                       <Row
-                        label="Members and roles"
-                        hint={
-                          canApproveMembers
-                            ? "Manage who holds which role"
-                            : "See who holds which role"
-                        }
-                        action="Open"
-                        onClick={() => setActiveTabState("members")}
-                      />
-                      {canManageSettings && (
-                        <Row
-                          label="Circle settings"
-                          hint="Basic info, charter and membership"
-                          action="Open"
-                          onClick={() => setActiveTabState("settings")}
-                        />
-                      )}
-                      <Row
                         label="Copy Circle link"
                         hint="Share this Circle with someone"
                         action="Copy"
                         onClick={() => void copyCircleLink()}
-                      />
-                      <UnavailableRow
-                        label="Activity log"
-                        reason="Circle activity is not recorded on the server yet, so there is no log to show."
                       />
                       {isShared ? (
                         <UnavailableRow
@@ -788,10 +764,6 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                           onClick={changeCoverPhoto}
                         />
                       )}
-                      <UnavailableRow
-                        label="Circle status"
-                        reason="Pausing or archiving a Circle is not implemented."
-                      />
                     </div>
                   </div>
                 )}
@@ -1560,54 +1532,15 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                   </div>
                 )}
 
-                {activeTab === "badges" && (
-                  <div className="space-y-3">
-                    <div
-                      role="status"
-                      className="rounded-[16px] border border-dashed p-5 space-y-1"
-                    >
-                      <Badge variant="outline" className="text-muted-foreground">
-                        Not assignable
-                      </Badge>
-                      <p className="text-sm font-medium">
-                        Badges come from MindSpool, not from Circle admins.
-                      </p>
-                      <p className="text-sm text-muted-foreground">
-                        Badges are earned automatically from missions and contributions, so stewards
-                        cannot mint, grant or revoke them here. No badge catalogue or member badge
-                        count is fabricated on this screen.
-                      </p>
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                      See the Badges section of your profile to review what you have earned.
-                    </p>
-                    {isShared && env.features.sharedCirclePlatform && (
-                      <CircleBadgeEvidenceSection
-                        communityId={communityId}
-                        sharedCircle={isShared}
-                      />
-                    )}
-                  </div>
-                )}
+                {activeTab === "rules" &&
+                  (canManageSettings ? (
+                    <CircleRulesEditor circleId={communityId} />
+                  ) : (
+                    <CircleRulesList circleId={communityId} />
+                  ))}
 
-                {activeTab === "features" && (
-                  <div className="space-y-3">
-                    <p className="text-sm text-muted-foreground">
-                      These Circle tools are not built yet. They are listed so the gap is visible
-                      instead of being implied by a disabled-looking switch.
-                    </p>
-                    {FEATURE_CARDS.map((feature) => (
-                      <div key={feature.name} className="rounded-[16px] border p-4 space-y-1">
-                        <div className="flex items-center justify-between gap-3">
-                          <p className="text-sm font-medium">{feature.name}</p>
-                          <Badge variant="outline" className="text-muted-foreground">
-                            Not available
-                          </Badge>
-                        </div>
-                        <p className="text-xs text-muted-foreground">{feature.reason}</p>
-                      </div>
-                    ))}
-                  </div>
+                {activeTab === "automod" && (
+                  <CircleAutoModerator circleId={communityId} onAddRule={() => setActiveTabState("rules")} />
                 )}
               </>
             )}
@@ -1621,25 +1554,6 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
 function tagsFromKey(key: string): string[] {
   return key ? key.split(",") : [];
 }
-
-const FEATURE_CARDS = [
-  {
-    name: "Events",
-    reason: "Circle events need scheduling and attendance storage that don't exist yet.",
-  },
-  {
-    name: "Files",
-    reason: "There is no Circle-scoped file store, so uploads cannot be attached to a Circle.",
-  },
-  {
-    name: "Learning units",
-    reason: "Structured learning units are not modelled; Circle library entries are paused.",
-  },
-  {
-    name: "Polls",
-    reason: "Circle polls are built but stay off until their database change is approved.",
-  },
-] as const;
 
 function LockedPanel({ reason }: { reason: string }) {
   return (

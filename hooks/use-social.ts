@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/AuthContext";
+import { moderateCirclePost } from "@/lib/circle-automod";
+import { reportModeration } from "@/lib/circle-moderation-notice";
 import {
   useInfiniteQuery,
   useMutation,
@@ -258,6 +260,13 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
       // Until the API confirms publication, this record is a device-only draft.
       // A successful server response flips the marker below; uncertain outcomes
       // remain local and visible only in the owner's local feed.
+      if (post.communityId) {
+        const decision = moderateCirclePost({ circleId: post.communityId, userId: ownerId, text: `${post.title ?? ""} ${post.content}`.trim() });
+        if (decision.outcome !== "allow") void reportModeration(ownerId, post.communityName, decision.message ?? "");
+        if (decision.outcome === "block" || decision.outcome === "pause") throw new Error(decision.message);
+        if (decision.outcome === "warn") toast({ title: "Rule reminder", description: decision.message });
+      }
+
       const ownedPost = { ...post, localOwnerId: ownerId, localOnly: true };
       await idb.putStrict("posts", ownedPost);
       void trackEvent("post_created", {

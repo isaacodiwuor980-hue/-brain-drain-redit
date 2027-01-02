@@ -758,3 +758,11 @@ This section supersedes earlier dated status statements below where branch, data
 - [x] Scripted click test of buttons and internal links on the main pages (guest): none dead, none led to a 404, no page errors. Pop-up contents and signed-in screens are not covered.
 - [x] Circle cards no longer repeat member count and joined state; Circle settings sections are all visible on phones; build jargon replaced with plain wording.
 - [x] Local: 609 test files / 3187 tests pass; lint 0 errors.
+
+## 2 January 2027 — Circle rules, auto-moderator and de-duplication
+
+- [x] Circle rules editor plus an if-then auto-moderator (link, words, account age, hourly rate, repeat, capitals → remind, block, or pause for N days). Every check links to a rule; the person is told why on screen and in Notifications. Checked before a post is saved, on both write paths. Device-only: it cannot act on other members until shared Circles exist (needs a reviewed migration and owner approval).
+- [x] Removed placeholder sections (Badges, Add features, Not connected yet, unavailable rows, device-only Events/Files/Members/Admin tools). Tests updated to match.
+- [x] Circle language and location are fixed lists instead of free text.
+- [x] Pop-up notices restyled, with a status icon, above the phone tab bar.
+- [x] Local: 3193 tests pass; audit 0; lint 0 errors. Rule flow walked through in Chromium at 360px.

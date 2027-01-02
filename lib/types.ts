@@ -204,7 +204,7 @@ export interface Notification {
   isDevelopmentSample?: boolean;
   /** Local-device owner; legacy unowned notifications are withheld. */
   localOwnerId?: string;
-  type: "reply" | "mention" | "reaction" | "brain_run";
+  type: "reply" | "mention" | "reaction" | "brain_run" | "moderation";
   actorName: string;
   content: string;
   postId?: string;

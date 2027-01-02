@@ -62,28 +62,21 @@ describe("Circle admin tabs", () => {
   const ids = (role: "steward" | "curator" | "contributor" | "observer" | null, isShared = false) =>
     circleAdminTabs({ role, isShared }).map((tab) => tab.id);
 
-  it("gives a steward the full group-page tab set, admin tools first", () => {
-    expect(ids("steward")).toEqual([
-      "info",
-      "dashboard",
-      "members",
-      "settings",
-      "tags",
-      "badges",
-      "features",
-    ]);
+  it("gives a device-only steward only the sections that work", () => {
+    expect(ids("steward")).toEqual(["info", "rules", "automod", "settings", "tags"]);
   });
 
-  it("never shows settings, tags or admin tools to a plain member", () => {
-    const memberTabs = ids("contributor");
-    expect(memberTabs).toEqual(["info", "members", "badges", "features"]);
-    expect(memberTabs).not.toContain("settings");
-    expect(memberTabs).not.toContain("tags");
-    expect(memberTabs).not.toContain("dashboard");
+  it("adds review and member tools for a shared Circle", () => {
+    expect(ids("steward", true)).toEqual(["info", "rules", "automod", "dashboard", "members", "settings", "tags", "governance"]);
   });
 
-  it("hides member and admin tools from non-members", () => {
-    expect(ids(null)).toEqual(["info", "badges", "features"]);
+  it("never shows settings, tags or the auto-moderator to a plain member", () => {
+    expect(ids("contributor")).toEqual(["info", "rules"]);
+    expect(ids("contributor", true)).toEqual(["info", "rules", "members"]);
+  });
+
+  it("shows non-members the info and rules only", () => {
+    expect(ids(null)).toEqual(["info", "rules"]);
   });
 
   it("locks instead of hiding when a manager lacks the specific permission", () => {
@@ -113,15 +106,6 @@ describe("Circle admin tabs", () => {
     expect(admin.map((tab) => tab.id)).toContain("governance");
     expect(admin.find((tab) => tab.id === "settings")).toBeUndefined();
     expect(admin.find((tab) => tab.id === "dashboard")).toBeUndefined();
-  });
-
-  it("says the member directory is unreachable locally rather than inventing people", () => {
-    const steward = circleAdminTabs({ role: "steward", isShared: false });
-    expect(steward.find((tab) => tab.id === "members")?.lockedReason).toContain(
-      "Shared Circles are not switched on yet",
-    );
-    // Admin tools stay open: counts render as unavailable instead of numbers.
-    expect(steward.find((tab) => tab.id === "dashboard")?.lockedReason).toBeUndefined();
   });
 });
 

@@ -41,11 +41,13 @@ import { safeCssImageUrl } from "@/lib/safe-href";
 import { MembershipButton } from "@/components/community/MembershipButton";
 import type { SharedCircleMember, SharedCircleInvitationPreview } from "@/lib/api/communities";
 import { privacyExplanation, rolePresentation } from "@/lib/circle-admin";
+import { moderateCirclePost } from "@/lib/circle-automod";
+import { CircleRulesList } from "@/community/CircleRulesEditor";
+import { reportModeration } from "@/lib/circle-moderation-notice";
 import {
   CIRCLE_DISCUSSION_EMPTY,
   CIRCLE_LOCAL_PEOPLE_NOTICE,
   CIRCLE_PAGE_TABS,
-  CIRCLE_PAGE_UNAVAILABLE,
   CIRCLE_SHARED_PEOPLE_NOTICE,
   circleAboutRows,
   circleFilesUnavailable,
@@ -436,6 +438,7 @@ function CircleView({ circleId }: { circleId: string }) {
   const remaining = Math.max(community.memberCount - peoplePreview.length, 0);
   const aboutRows = circleAboutRows(community);
   const filesGap = circleFilesUnavailable();
+  const pageTabs = CIRCLE_PAGE_TABS.filter((tab) => isShared || (tab.id !== "files" && tab.id !== "events"));
   const circleKeywords = [community.name, ...extractCircleKnowledgeTags(community)];
   const relatedBrains = brainsForKeywords(circleKeywords);
   const discussionActivity: Post[] = [
@@ -472,6 +475,12 @@ function CircleView({ circleId }: { circleId: string }) {
       communityName: post.communityName || community.name,
       createdAt: post.createdAt || currentTimestampMs(),
     };
+    const decision = moderateCirclePost({ circleId: community.id, userId: currentUserId, text: `${record.title ?? ""} ${record.content}`.trim() });
+    if (decision.outcome !== "allow") {
+      void reportModeration(currentUserId, community.name, decision.message ?? "");
+      toast({ title: decision.outcome === "warn" ? "Rule reminder" : "Post not published", description: decision.message, variant: decision.outcome === "warn" ? undefined : "destructive" });
+    }
+    if (decision.outcome === "block" || decision.outcome === "pause") throw new Error(decision.message);
     await idb.putStrict("posts", record);
     if (typeof window !== "undefined") {
       window.dispatchEvent(
@@ -609,7 +618,7 @@ function CircleView({ circleId }: { circleId: string }) {
         aria-label="Circle sections"
         className="mt-4 flex gap-1 overflow-x-auto border-b px-2 scrollbar-hide md:px-10"
         onKeyDown={(event) => {
-          const tabs = CIRCLE_PAGE_TABS;
+          const tabs = pageTabs;
           const currentIndex = tabs.findIndex((tab) => tab.id === activeTab);
           let nextIndex: number;
           if (event.key === "ArrowRight") nextIndex = (currentIndex + 1) % tabs.length;
@@ -625,7 +634,7 @@ function CircleView({ circleId }: { circleId: string }) {
           trigger?.focus();
         }}
       >
-        {CIRCLE_PAGE_TABS.map((tab) => {
+        {pageTabs.map((tab) => {
           const selected = activeTab === tab.id;
           return (
             <button
@@ -1006,27 +1015,12 @@ function CircleView({ circleId }: { circleId: string }) {
                   </div>
                 ))}
               </dl>
-              <CircleRulesPanel communityId={community.id} sharedCircle={isShared} />
+              {isShared ? (
+                <CircleRulesPanel communityId={community.id} sharedCircle={isShared} />
+              ) : (
+                <CircleRulesList circleId={community.id} />
+              )}
 
-              <div className="space-y-2">
-                <h3 className="text-sm font-semibold">Not connected yet</h3>
-                <div className="divide-y rounded-[16px] border">
-                  {CIRCLE_PAGE_UNAVAILABLE.map((item) => (
-                    <div
-                      key={item.label}
-                      className="flex items-start justify-between gap-3 px-3 py-2"
-                    >
-                      <div className="space-y-0.5">
-                        <p className="text-sm font-medium">{item.label}</p>
-                        <p className="text-[11px] text-muted-foreground">{item.reason}</p>
-                      </div>
-                      <Badge variant="outline" className="shrink-0 text-muted-foreground">
-                        Not available
-                      </Badge>
-                    </div>
-                  ))}
-                </div>
-              </div>
             </div>
           )}
 
@@ -1052,8 +1046,8 @@ function CircleView({ circleId }: { circleId: string }) {
         </div>
 
         {/* Right rail: about summary, member preview, Circle menu. */}
-        <aside className={`space-y-4 ${activeTab === "discussion" ? "" : "hidden md:block"}`}>
-          <section className="space-y-2 rounded-[16px] border p-4">
+        <aside className="space-y-4">
+          <section className="hidden space-y-2 rounded-[16px] border p-4 md:block">
             <h2 className="text-sm font-semibold">About</h2>
             <p className="text-sm text-muted-foreground">{privacy.summary}</p>
             <ul className="space-y-1 text-xs text-muted-foreground">
@@ -1117,7 +1111,7 @@ function CircleView({ circleId }: { circleId: string }) {
             </section>
           )}
 
-          <section className="space-y-3 rounded-[16px] border p-4">
+          <section className="hidden space-y-3 rounded-[16px] border p-4 md:block">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold">Members</h2>
               <button

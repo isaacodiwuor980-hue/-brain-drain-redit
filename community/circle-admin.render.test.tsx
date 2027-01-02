@@ -83,20 +83,13 @@ function asRole(role: Community["role"]) {
 }
 
 describe("Circle admin", () => {
-  it("shows a steward the full group-page tab set", () => {
+  it("shows a steward of a device-only Circle just the sections that work", () => {
     asRole("steward");
     const html = render();
-    for (const tab of [
-      "Circle info",
-      "Admin tools",
-      "Members",
-      "Circle settings",
-      "Tags",
-      "Badges",
-      "Add features",
-    ]) {
+    for (const tab of ["Circle info", "Rules", "Auto-moderator", "Circle settings", "Tags"]) {
       expect(html, `missing tab ${tab}`).toContain(tab);
     }
+    for (const gone of ["Admin tools", "Badges", "Add features"]) expect(html).not.toContain(gone);
   });
 
   it("shows the separate administration workspace for a shared Circle steward", () => {
@@ -123,26 +116,24 @@ describe("Circle admin", () => {
     const html = render();
     expect(html).toContain("Make alignment legible.");
     expect(html).toContain("#ai");
-    expect(html).toContain("Members and roles");
+    expect(html).toContain("Copy Circle link");
   });
 
-  it("names every unavailable row instead of hiding it", () => {
+  it("lists only actions that work on the info panel", () => {
     asRole("steward");
     const html = render();
-    expect(html).toContain("Activity log");
     expect(html).toContain("Change cover photo");
-    expect(html).toContain("Circle status");
-    expect(html).toContain("not implemented");
+    expect(html).not.toContain("Activity log");
+    expect(html).not.toContain("Circle status");
   });
 
-  it("hides admin tools from a plain member but keeps the member list", () => {
+  it("gives a plain member the rules and no management sections", () => {
     asRole("contributor");
     const html = render();
     expect(html).toContain("Circle info");
-    expect(html).toContain("Members");
-    expect(html).not.toContain("Admin tools");
+    expect(html).toContain("Rules");
+    expect(html).not.toContain("Auto-moderator");
     expect(html).not.toContain("Circle settings");
-    expect(html).toContain("Members and roles");
   });
 
   it("makes a non-member's status explicit and hides the member list", () => {
