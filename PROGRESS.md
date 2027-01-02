@@ -765,4 +765,4 @@ This section supersedes earlier dated status statements below where branch, data
 - [x] Removed placeholder sections (Badges, Add features, Not connected yet, unavailable rows, device-only Events/Files/Members/Admin tools). Tests updated to match.
 - [x] Circle language and location are fixed lists instead of free text.
 - [x] Pop-up notices restyled, with a status icon, above the phone tab bar.
-- [x] Local: 3193 tests pass; audit 0; lint 0 errors. Rule flow walked through in Chromium at 360px.
+- [x] Local: 3195 tests pass; audit 0; lint 0 errors. Rule flow walked through in Chromium at 360px.

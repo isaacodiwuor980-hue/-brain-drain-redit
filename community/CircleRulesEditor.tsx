@@ -12,6 +12,8 @@ import {
   MODERATION_CHANGED_EVENT,
   TRIGGERS,
   evaluatePost,
+  hasActivePause,
+  liftPauses,
   loadModeration,
   saveModeration,
   type ActionId,
@@ -182,11 +184,21 @@ export function CircleAutoModerator({ circleId, onAddRule }: { circleId: string;
     setValue("");
   };
 
+  const paused = hasActivePause(circleId);
+
   // Tries the checks on sample text without recording or pausing anything.
   const verdict = sample.trim() ? evaluatePost(config, { text: sample, now: 0, history: [] }) : null;
 
   return (
     <div className="space-y-5">
+      {paused && (
+        <div className="flex items-center justify-between gap-3 rounded-[16px] border border-amber-500/40 p-3">
+          <p className="text-sm">Posting is paused by a check.</p>
+          <Button type="button" variant="outline" className="h-10 shrink-0 rounded-full" onClick={() => liftPauses(circleId)}>
+            Lift pause
+          </Button>
+        </div>
+      )}
       {config.checks.length > 0 && (
         <ul className="divide-y rounded-[16px] border">
           {config.checks.map((check) => (

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it } from "vitest";
-import { evaluatePost, moderateCirclePost, saveModeration, type AutoModCheck, type CircleModeration } from "./circle-automod";
+import { evaluatePost, hasActivePause, liftPauses, moderateCirclePost, saveModeration, type AutoModCheck, type CircleModeration } from "./circle-automod";
 
 const rule = { id: "r1", title: "No adverts", details: "" };
 const check = (over: Partial<AutoModCheck>): AutoModCheck => ({
@@ -52,5 +52,15 @@ describe("moderateCirclePost", () => {
     expect(post("see x.com", NOW).message).toContain("Rule: No adverts.");
     expect(post("a clean post", NOW + 86_400_000)).toMatchObject({ outcome: "pause" });
     expect(post("a clean post", NOW + 4 * 86_400_000).outcome).toBe("allow");
+  });
+
+  it("lets a moderator lift a pause early", () => {
+    saveModeration("circle", config(check({ action: "pause", days: 3 })));
+    const post = (text: string) => moderateCirclePost({ circleId: "circle", userId: "u", text });
+    post("see x.com");
+    expect(hasActivePause("circle")).toBe(true);
+    liftPauses("circle");
+    expect(hasActivePause("circle")).toBe(false);
+    expect(post("a clean post").outcome).toBe("allow");
   });
 });

@@ -179,6 +179,32 @@ export function firstSeen(userId: string, now = Date.now()): number {
   return now;
 }
 
+const pausePrefix = (circleId: string) => `mindspool:circle-pause:${circleId}:`;
+
+function activePauseKeys(circleId: string, now: number): string[] {
+  try {
+    return Object.keys(localStorage).filter(
+      (key) => key.startsWith(pausePrefix(circleId)) && (read<{ until: number } | null>(key, null)?.until ?? 0) > now,
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function hasActivePause(circleId: string, now = Date.now()): boolean {
+  return activePauseKeys(circleId, now).length > 0;
+}
+
+/** A moderator can end a pause early. */
+export function liftPauses(circleId: string): void {
+  try {
+    for (const key of activePauseKeys(circleId, Date.now())) localStorage.removeItem(key);
+    window.dispatchEvent(new Event(MODERATION_CHANGED_EVENT));
+  } catch {
+    // Storage is blocked, so no pause could have been saved either.
+  }
+}
+
 export interface ModerationDecision extends Verdict {
   message?: string;
 }
@@ -198,7 +224,7 @@ export function moderateCirclePost(input: {
 }): ModerationDecision {
   const { circleId, userId, text } = input;
   const now = input.now ?? Date.now();
-  const pauseKey = `mindspool:circle-pause:${circleId}:${userId}`;
+  const pauseKey = `${pausePrefix(circleId)}${userId}`;
   const historyKey = `mindspool:circle-history:${circleId}:${userId}`;
 
   const pause = read<{ until: number; message: string } | null>(pauseKey, null);
